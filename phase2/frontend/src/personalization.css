@@ -1,0 +1,82 @@
+/* Phase IV: scoped, cosmetic themes. Keep sensor status, gaze targets and feedback colors intact. */
+.explorer-theme {
+  --explorer-ink: #24466c;
+  --explorer-muted: #45637e;
+  --explorer-accent: #246ba8;
+  --explorer-primary: #246ba8;
+  --explorer-shadow: #194e80;
+  --explorer-soft: #edf7ff;
+  --explorer-selected: #d6edff;
+  --explorer-border: #a9cce6;
+  --explorer-page: #e9f7ff;
+  --explorer-page-end: #f7fcff;
+  --explorer-welcome: #d1edfb;
+  min-height: 100vh;
+  background: linear-gradient(180deg, var(--explorer-page), var(--explorer-page-end));
+  color: var(--explorer-ink);
+}
+.explorer-theme[data-explorer-theme="bloom"] {
+  --explorer-ink: #642b4c;
+  --explorer-muted: #77435f;
+  --explorer-accent: #a02d67;
+  --explorer-primary: #a02d67;
+  --explorer-shadow: #76204c;
+  --explorer-soft: #fff0f6;
+  --explorer-selected: #fbd9e9;
+  --explorer-border: #e0adc8;
+  --explorer-page: #fff0f6;
+  --explorer-page-end: #fffafd;
+  --explorer-welcome: #fbd6e8;
+}
+.explorer-theme[data-explorer-theme="neutral"] {
+  --explorer-ink: #374c42;
+  --explorer-muted: #4c6054;
+  --explorer-accent: #3e6b53;
+  --explorer-primary: #3e6b53;
+  --explorer-shadow: #294a38;
+  --explorer-soft: #f0f5ef;
+  --explorer-selected: #dbeadd;
+  --explorer-border: #a8c6b2;
+  --explorer-page: #f2f6ee;
+  --explorer-page-end: #fafbf7;
+  --explorer-welcome: #e0ecda;
+}
+.explorer-theme .welcome-card { background: linear-gradient(115deg, var(--explorer-soft), var(--explorer-welcome)); }
+.explorer-theme :is(.welcome-card,.standard-panel,.game-main,.game-aside) { border-color: var(--explorer-border); }
+.explorer-theme :is(h1,.mode-card,.answer-card,.step-card b,.game-aside h3) { color: var(--explorer-ink); }
+.explorer-theme :is(.brand,.brand-mark,.eyebrow,.welcome-copy h1 span,.card-action,.backend-mini b,.progress-number,.results-stats strong) { color: var(--explorer-accent); }
+.explorer-theme :is(.welcome-copy p,.section-heading p,.mode-card p,.step-card p,.question-count,.game-instruction,.stage-caption,.game-aside p,.feedback-panel p,.results-panel>p,.results-stats span,.footer,.screen-label,.backend-mini,.text-btn) { color: var(--explorer-muted); }
+.explorer-theme :is(.brand-mark,.mode-card,.step-card,.setup-side,.object-row span,.object-stage,.answer-card,.results-stats div,.tag,.progress-track) { background: var(--explorer-soft); }
+.explorer-theme :is(.mode-card,.step-card,.setup-side,.answer-card) { border-color: var(--explorer-border); }
+.explorer-theme :is(.mode-card:hover,.answer-card:hover,.answer-card.selected) { background: var(--explorer-selected); border-color: var(--explorer-accent); }
+.explorer-theme .tag { color: var(--explorer-accent); }
+.explorer-theme .progress-track span { background: var(--explorer-accent); }
+.explorer-theme .primary-btn { background: var(--explorer-primary); color: #fff; box-shadow: 0 5px 0 var(--explorer-shadow); }
+.explorer-theme .primary-btn:hover { box-shadow: 0 7px 0 var(--explorer-shadow); }
+.explorer-theme .secondary-btn { background: var(--explorer-soft); color: var(--explorer-accent); box-shadow: 0 5px 0 var(--explorer-border); }
+.explorer-theme .local-camera-preview .secondary-btn { box-shadow: none; }
+.explorer-theme .text-btn:hover { color: var(--explorer-accent); }
+.explorer-theme button:focus-visible { outline: 3px solid var(--explorer-accent); outline-offset: 3px; }
+.appearance-panel { background: #fff; border: 1px solid var(--explorer-border); border-radius: 18px; padding: 14px; margin: 18px 0 20px; }
+.appearance-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.appearance-heading h2 { font-size: 19px; margin: 0; color: var(--explorer-ink); }
+.appearance-heading>span { font-size: 12px; color: var(--explorer-muted); font-weight: 700; }
+.appearance-panel fieldset { min-width: 0; padding: 0; border: 0; margin: 12px 0; }
+.appearance-panel legend { padding: 0; margin-bottom: 7px; font-size: 13px; font-weight: 800; }
+.appearance-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.appearance-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 72px; min-width: 0; padding: 7px 3px; border: 2px solid var(--explorer-border); background: var(--explorer-soft); color: var(--explorer-ink); border-radius: 12px; font-size: 13px; font-weight: 800; }
+.appearance-option[aria-pressed="true"] { border-color: var(--explorer-accent); background: var(--explorer-selected); box-shadow: inset 0 0 0 1px var(--explorer-accent); }
+.appearance-option[aria-pressed="true"]>span:last-child::after { content: ' ✓'; }
+.appearance-art { font-size: 27px; line-height: 1.2; }
+.appearance-swatch { display: block; width: 27px; height: 27px; border-radius: 50%; border: 1px solid #6b7280; }
+.swatch-sky { background: #a6d8ff; }
+.swatch-bloom { background: #f3afd1; }
+.swatch-neutral { background: #d1e2ca; }
+.appearance-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.appearance-foot small { font-size: 11px; color: var(--explorer-muted); line-height: 1.4; }
+.appearance-reset { min-height: 44px; flex-shrink: 0; background: transparent; color: var(--explorer-accent); border: 0; text-decoration: underline; font-size: 12px; font-weight: 800; padding: 5px; }
+@media(max-width:480px) { .appearance-panel { padding: 10px; } .appearance-options { gap: 5px; } .appearance-option { font-size: 12px; } }
+@media(prefers-reduced-motion: reduce) {
+  .explorer-theme *, .explorer-theme *::before, .explorer-theme *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .explorer-theme :is(.primary-btn:hover,.mode-card:hover) { transform: none; }
+}

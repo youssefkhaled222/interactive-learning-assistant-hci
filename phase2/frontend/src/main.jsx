@@ -2,6 +2,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import './personalization.css';
+import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
+import { readPreferences, savePreferences, DEFAULT_PREFERENCES } from './personalization.js';
 import CameraPreview from './CameraPreview.jsx';
 import GazeCalibration from './GazeCalibration.jsx'; // HCI_GAZE_V6
 import GazeGamePreview from './GazeGamePreview.jsx';
@@ -126,6 +129,11 @@ function App() {
   } = useGameSocket();
 
   const [screen, setScreen] = useState('welcome');
+  const [preferences, setPreferences] = useState(() => readPreferences());
+
+  useEffect(() => {
+    savePreferences(preferences);
+  }, [preferences]);
   const [mode, setMode] = useState('gesture');
   const [localSelection, setLocalSelection] = useState('');
   const [feedbackType, setFeedbackType] = useState('');
@@ -272,6 +280,7 @@ function App() {
   // ------------------------------------------------
 
   return (
+    <div className="explorer-theme" data-explorer-theme={preferences.theme}>
     <main className="app-shell">
 
       {/* Header */}
@@ -282,7 +291,7 @@ function App() {
           onClick={home}
           aria-label="Back to home"
         >
-          <span className="brand-mark">✦</span>
+          <span className="brand-mark" aria-hidden="true"><AvatarArt avatar={preferences.avatar} fallback="✦" /></span>
           <span>Little Explorers</span>
         </button>
 
@@ -322,6 +331,12 @@ function App() {
                 in a fun learning adventure.
               </p>
 
+              <PersonalizationPanel
+                preferences={preferences}
+                onChange={setPreferences}
+                onReset={() => setPreferences(DEFAULT_PREFERENCES)}
+              />
+
               <button
                 className="primary-btn"
                 onClick={() => setScreen(backend?.completed ? 'results' : 'mode')}
@@ -343,7 +358,7 @@ function App() {
               <div className="art-sun">☀️</div>
               <div className="art-cloud cloud-one">☁️</div>
               <div className="art-cloud cloud-two">☁️</div>
-              <div className="art-kid">🧒🏻</div>
+              <div className="art-kid" aria-hidden="true"><AvatarArt avatar={preferences.avatar} /></div>
               <div className="art-block block-a">A</div>
               <div className="art-block block-b">B</div>
               <div className="art-block block-c">C</div>
@@ -889,7 +904,7 @@ function App() {
       <footer className="footer">
 
         <span>
-          Little Explorers · HCI Phase II
+          Little Explorers · HCI Phase IV
         </span>
 
         <span className="footer-status">
@@ -908,6 +923,7 @@ function App() {
       )}
 
     </main>
+    </div>
   );
 }
 
