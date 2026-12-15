@@ -1,0 +1,8 @@
+.explorer-theme .navigation-panel { border:1px solid var(--explorer-border); background:var(--explorer-soft); border-radius:16px; color:var(--explorer-ink); padding:12px 16px; margin:0 0 14px; }
+.navigation-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.navigation-heading span { display:block; font-size:.8rem; color:var(--explorer-muted); }
+.navigation-toggle { border:1px solid var(--explorer-accent); background:#fff; color:var(--explorer-ink); min-height:44px; border-radius:10px; padding:8px 14px; font-weight:700; cursor:pointer; }
+.navigation-toggle[aria-pressed="true"] { background:var(--explorer-primary); color:white; }
+.navigation-panel p { margin:8px 0 0; font-size:.9rem; }
+.navigation-panel .navigation-note { font-size:.8rem; color:var(--explorer-muted); }
+.navigation-note:empty { margin:0; }

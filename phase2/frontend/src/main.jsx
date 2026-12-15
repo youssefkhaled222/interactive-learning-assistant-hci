@@ -4,7 +4,9 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import './personalization.css';
 import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
-import { readPreferences, savePreferences, DEFAULT_PREFERENCES } from './personalization.js';
+import NavigationPanel from './NavigationPanel.jsx';
+import { createNavigationGate, navigationRoute } from './navigation.js';
+import { readPreferences, savePreferences, DEFAULT_PREFERENCES, AVATARS, THEMES } from './personalization.js';
 import CameraPreview from './CameraPreview.jsx';
 import GazeCalibration from './GazeCalibration.jsx'; // HCI_GAZE_V6
 import GazeGamePreview from './GazeGamePreview.jsx';
@@ -34,6 +36,7 @@ const screenNames = {
 function useGameSocket() {
   const [state, setState] = useState(null);
   const [arSnapshot, setArSnapshot] = useState(null);
+  const [navigationEvent, setNavigationEvent] = useState(null);
   const [connected, setConnected] = useState(false);
   const [socket, setSocket] = useState(null);
   const [socketError, setSocketError] = useState('');
@@ -42,8 +45,10 @@ function useGameSocket() {
     let ws;
     let active = true;
     let retry;
+    const navigationGate = createNavigationGate();
 
     const connect = () => {
+      navigationGate.beginConnection();
       ws = new WebSocket('ws://127.0.0.1:8766');
 
       ws.onopen = () => {
@@ -60,6 +65,8 @@ function useGameSocket() {
 
           if (data.type === 'state' && active) {
             setState(data.payload);
+            const intent = navigationGate.receive(data.payload);
+            if (intent) setNavigationEvent(intent);
             setArSnapshot({ state: data.payload, receivedAt: performance.now() });
             setSocketError('');
           } else if (data.type === 'error' && active) {
@@ -74,6 +81,7 @@ function useGameSocket() {
         if (active) {
           setConnected(false);
           setArSnapshot(null);
+          setNavigationEvent(null);
           setSocket(null);
           retry = setTimeout(connect, 1500);
         }
@@ -114,6 +122,7 @@ function useGameSocket() {
   return {
     state,
     arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
@@ -128,6 +137,7 @@ function App() {
   const {
     state: backend,
     arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
@@ -142,6 +152,9 @@ function App() {
   const [mode, setMode] = useState('gesture');
   const [localSelection, setLocalSelection] = useState('');
   const [feedbackType, setFeedbackType] = useState('');
+  const [navigationEnabled, setNavigationEnabled] = useState(false);
+  const [lastNavigation, setLastNavigation] = useState('');
+  const handledNavigation = useRef(null);
 
   const previous = useRef(null);
   const nextPending = useRef(false);
@@ -216,25 +229,27 @@ function App() {
   // Navigation Functions
   // ------------------------------------------------
 
-  function chooseMode(next) {
-    setMode(next);
-
-    sendCommand('mode.selected', {
+  function chooseMode(next, requireSent = false) {
+    const sent = sendCommand('mode.selected', {
       mode: next === 'hand' ? 'gesture' : 'gaze'
     });
 
+    if (requireSent && !sent) return false;
+    setMode(next);
     setScreen(next === 'hand' ? 'hand' : 'eye');
+    return true;
   }
 
   function restart() {
     const sent = sendCommand('game.restart', {});
 
-    if (!sent) return;
+    if (!sent) return false;
 
     previous.current = null; // a new session is not a new selection
     setLocalSelection('');
     setFeedbackType('');
     setScreen('game');
+    return true;
   }
 
   function continueAfterFeedback() {
@@ -280,6 +295,39 @@ function App() {
     nextPending.current = false;
   }
 
+  // Navigation is intentionally opt-in and consumes one fresh broker intent.
+  // Never replay a pending event after toggling, changing screen or reconnecting.
+  useEffect(() => {
+    if (!connected) setLastNavigation('');
+  }, [connected]);
+
+  useEffect(() => {
+    if (!navigationEvent || handledNavigation.current === navigationEvent) return;
+    handledNavigation.current = navigationEvent;
+    const route = navigationRoute(navigationEvent, {
+      enabled: navigationEnabled, connected, backend, socketError, demo: isDemo,
+      screen, mode, feedbackType, pending: nextPending.current
+    });
+    if (!route) return;
+    switch (route) {
+      case 'start': setScreen(backend?.completed ? 'results' : 'mode'); break;
+      case 'cycle-avatar': setPreferences(p => ({...p, avatar: AVATARS[(AVATARS.indexOf(p.avatar)+1)%AVATARS.length]})); break;
+      case 'cycle-theme': setPreferences(p => ({...p, theme: THEMES[(THEMES.indexOf(p.theme)+1)%THEMES.length]})); break;
+      case 'skip-avatar': setPreferences(p => ({...p, avatar:'skip'})); break;
+      case 'choose-hand': if (!chooseMode('hand', true)) return; break;
+      case 'choose-eye': if (!chooseMode('eye', true)) return; break;
+      case 'home': home(); break;
+      case 'mode': setScreen('mode'); break;
+      case 'setup': setScreen('camera'); break;
+      case 'tutorial': setScreen(mode === 'hand' ? 'hand' : 'eye'); break;
+      case 'open-game': setLocalSelection(''); setScreen(nextScreenAfterSetup(backend)); break;
+      case 'feedback-next': continueAfterFeedback(); break;
+      case 'restart': if (!restart()) return; break;
+      default: return;
+    }
+    setLastNavigation(route.replaceAll('-', ' '));
+  }, [navigationEvent]);
+
   // ------------------------------------------------
   // UI
   // ------------------------------------------------
@@ -313,6 +361,11 @@ function App() {
           </span>
         </div>
       </header>
+
+      <NavigationPanel enabled={navigationEnabled} connected={connected}
+        available={Boolean(backend?.phase4 && Object.hasOwn(backend.phase4, 'navigation_event'))}
+        screen={screen} lastAction={lastNavigation}
+        onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />
 
       <div className="page-content">
 
