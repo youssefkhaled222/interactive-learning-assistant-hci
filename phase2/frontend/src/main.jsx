@@ -6,6 +6,7 @@ import './personalization.css';
 import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
 import NavigationPanel from './NavigationPanel.jsx';
 import AdaptiveGuidancePanel from './AdaptiveGuidancePanel.jsx';
+import TeacherDashboard from './TeacherDashboard.jsx';
 import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from './adaptation.js';
 import { createNavigationGate, navigationRoute } from './navigation.js';
 import { readPreferences, savePreferences, DEFAULT_PREFERENCES, AVATARS, THEMES } from './personalization.js';
@@ -22,6 +23,7 @@ const icons = {
 
 const screenNames = {
   welcome: 'Welcome',
+  teacher: 'Teacher content',
   mode: 'Choose a Mode',
   hand: 'Hand Gesture Tutorial',
   eye: 'Eye Tracking Calibration',
@@ -356,6 +358,7 @@ function App() {
         <button
           className="brand"
           onClick={home}
+          disabled={screen === 'teacher'}
           aria-label="Back to home"
         >
           <span className="brand-mark" aria-hidden="true"><AvatarArt avatar={preferences.avatar} fallback="✦" /></span>
@@ -376,14 +379,16 @@ function App() {
         </div>
       </header>
 
-      <NavigationPanel enabled={navigationEnabled} connected={connected}
+      {screen !== 'teacher' && <NavigationPanel enabled={navigationEnabled} connected={connected}
         available={Boolean(backend?.phase4 && Object.hasOwn(backend.phase4, 'navigation_event'))}
         screen={screen} lastAction={lastNavigation}
-        onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />
+        onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />}
 
-      <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />
+      {screen !== 'teacher' && <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />}
 
       <div className="page-content">
+
+        {screen === 'teacher' && <TeacherDashboard onClose={home} />}
 
         {/* Welcome Screen */}
 
@@ -421,6 +426,7 @@ function App() {
               <p className="helper-text">
                 A grown-up can help you get ready.
               </p>
+              <button type="button" className="teacher-entry" onClick={() => { if (window.confirm('Open grown-up content tools?')) setScreen('teacher'); }}>Teacher content tools</button>
 
               <div className="backend-mini">
                 Backend profile: <b>{backend?.user_id || 'Waiting…'}</b>
