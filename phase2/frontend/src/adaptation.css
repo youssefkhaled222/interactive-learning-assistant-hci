@@ -1,0 +1,12 @@
+/* Emphasis never changes geometry, control order, or camera mapping. */
+.explorer-theme .adaptive-setup {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+  padding:10px 16px; margin:0 0 14px; border:1px solid var(--explorer-border);
+  border-radius:16px; background:var(--explorer-soft); color:var(--explorer-ink);
+}
+.adaptive-setup p { margin:3px 0 0; font-size:.8rem; color:var(--explorer-muted); }
+.adaptive-toggle { min-height:44px; min-width:150px; border:1px solid var(--explorer-accent);
+  border-radius:10px; background:#fff; color:var(--explorer-ink); font-weight:700; padding:8px 14px; cursor:pointer; }
+.adaptive-toggle[aria-pressed="true"] { background:var(--explorer-primary); color:#fff; }
+.explorer-theme .adaptive-emphasis { outline:3px solid var(--explorer-accent); outline-offset:3px; border-radius:8px; }
+.explorer-theme button.adaptive-emphasis:focus-visible { outline:4px dashed var(--explorer-accent); outline-offset:5px; }

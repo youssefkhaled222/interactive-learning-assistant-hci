@@ -2,6 +2,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import './personalization.css';
+import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
+import NavigationPanel from './NavigationPanel.jsx';
+import AdaptiveGuidancePanel from './AdaptiveGuidancePanel.jsx';
+import TeacherDashboard from './TeacherDashboard.jsx';
+import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from './adaptation.js';
+import { createNavigationGate, navigationRoute } from './navigation.js';
+import { readPreferences, savePreferences, DEFAULT_PREFERENCES, AVATARS, THEMES } from './personalization.js';
 import CameraPreview from './CameraPreview.jsx';
 import GazeCalibration from './GazeCalibration.jsx'; // HCI_GAZE_V6
 import GazeGamePreview from './GazeGamePreview.jsx';
@@ -15,6 +23,7 @@ const icons = {
 
 const screenNames = {
   welcome: 'Welcome',
+  teacher: 'Teacher content',
   mode: 'Choose a Mode',
   hand: 'Hand Gesture Tutorial',
   eye: 'Eye Tracking Calibration',
@@ -30,6 +39,8 @@ const screenNames = {
 
 function useGameSocket() {
   const [state, setState] = useState(null);
+  const [arSnapshot, setArSnapshot] = useState(null);
+  const [navigationEvent, setNavigationEvent] = useState(null);
   const [connected, setConnected] = useState(false);
   const [socket, setSocket] = useState(null);
   const [socketError, setSocketError] = useState('');
@@ -38,8 +49,10 @@ function useGameSocket() {
     let ws;
     let active = true;
     let retry;
+    const navigationGate = createNavigationGate();
 
     const connect = () => {
+      navigationGate.beginConnection();
       ws = new WebSocket('ws://127.0.0.1:8766');
 
       ws.onopen = () => {
@@ -56,6 +69,9 @@ function useGameSocket() {
 
           if (data.type === 'state' && active) {
             setState(data.payload);
+            const intent = navigationGate.receive(data.payload);
+            if (intent) setNavigationEvent(intent);
+            setArSnapshot({ state: data.payload, receivedAt: performance.now() });
             setSocketError('');
           } else if (data.type === 'error' && active) {
             setSocketError(data.message || 'Backend rejected the command.');
@@ -68,6 +84,8 @@ function useGameSocket() {
       ws.onclose = () => {
         if (active) {
           setConnected(false);
+          setArSnapshot(null);
+          setNavigationEvent(null);
           setSocket(null);
           retry = setTimeout(connect, 1500);
         }
@@ -107,6 +125,8 @@ function useGameSocket() {
 
   return {
     state,
+    arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
@@ -120,15 +140,34 @@ function useGameSocket() {
 function App() {
   const {
     state: backend,
+    arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
   } = useGameSocket();
 
   const [screen, setScreen] = useState('welcome');
+  const [preferences, setPreferences] = useState(() => readPreferences());
+
+  useEffect(() => {
+    savePreferences(preferences);
+  }, [preferences]);
   const [mode, setMode] = useState('gesture');
   const [localSelection, setLocalSelection] = useState('');
   const [feedbackType, setFeedbackType] = useState('');
+  const [navigationEnabled, setNavigationEnabled] = useState(false);
+  const [adaptiveEnabled, setAdaptiveEnabled] = useState(false);
+  const [expiredSnapshot, setExpiredSnapshot] = useState(null);
+
+  useEffect(() => {
+    if (!adaptiveEnabled || !connected || !arSnapshot) return;
+    const remaining = ADAPTATION_SNAPSHOT_TTL_MS - (performance.now() - arSnapshot.receivedAt);
+    const timeout = setTimeout(() => setExpiredSnapshot(arSnapshot), Math.max(0, remaining));
+    return () => clearTimeout(timeout);
+  }, [adaptiveEnabled, connected, arSnapshot]);
+  const [lastNavigation, setLastNavigation] = useState('');
+  const handledNavigation = useRef(null);
 
   const previous = useRef(null);
   const nextPending = useRef(false);
@@ -198,30 +237,35 @@ function App() {
   const notices = Array.isArray(backend?.notices) ? backend.notices : [];
   const questionDone = backend?.questions_completed ?? backend?.question_index ?? 0;
   const stars = earnedStars(questionDone, total);
+  const guidance = adaptationForScreen(expiredSnapshot === arSnapshot ? null : arSnapshot, {
+    enabled: adaptiveEnabled, connected, socketError, screen, feedbackType, pending: nextPending.current
+  }, performance.now());
 
   // ------------------------------------------------
   // Navigation Functions
   // ------------------------------------------------
 
-  function chooseMode(next) {
-    setMode(next);
-
-    sendCommand('mode.selected', {
+  function chooseMode(next, requireSent = false) {
+    const sent = sendCommand('mode.selected', {
       mode: next === 'hand' ? 'gesture' : 'gaze'
     });
 
+    if (requireSent && !sent) return false;
+    setMode(next);
     setScreen(next === 'hand' ? 'hand' : 'eye');
+    return true;
   }
 
   function restart() {
     const sent = sendCommand('game.restart', {});
 
-    if (!sent) return;
+    if (!sent) return false;
 
     previous.current = null; // a new session is not a new selection
     setLocalSelection('');
     setFeedbackType('');
     setScreen('game');
+    return true;
   }
 
   function continueAfterFeedback() {
@@ -267,11 +311,45 @@ function App() {
     nextPending.current = false;
   }
 
+  // Navigation is intentionally opt-in and consumes one fresh broker intent.
+  // Never replay a pending event after toggling, changing screen or reconnecting.
+  useEffect(() => {
+    if (!connected) setLastNavigation('');
+  }, [connected]);
+
+  useEffect(() => {
+    if (!navigationEvent || handledNavigation.current === navigationEvent) return;
+    handledNavigation.current = navigationEvent;
+    const route = navigationRoute(navigationEvent, {
+      enabled: navigationEnabled, connected, backend, socketError, demo: isDemo,
+      screen, mode, feedbackType, pending: nextPending.current
+    });
+    if (!route) return;
+    switch (route) {
+      case 'start': setScreen(backend?.completed ? 'results' : 'mode'); break;
+      case 'cycle-avatar': setPreferences(p => ({...p, avatar: AVATARS[(AVATARS.indexOf(p.avatar)+1)%AVATARS.length]})); break;
+      case 'cycle-theme': setPreferences(p => ({...p, theme: THEMES[(THEMES.indexOf(p.theme)+1)%THEMES.length]})); break;
+      case 'skip-avatar': setPreferences(p => ({...p, avatar:'skip'})); break;
+      case 'choose-hand': if (!chooseMode('hand', true)) return; break;
+      case 'choose-eye': if (!chooseMode('eye', true)) return; break;
+      case 'home': home(); break;
+      case 'mode': setScreen('mode'); break;
+      case 'setup': setScreen('camera'); break;
+      case 'tutorial': setScreen(mode === 'hand' ? 'hand' : 'eye'); break;
+      case 'open-game': setLocalSelection(''); setScreen(nextScreenAfterSetup(backend)); break;
+      case 'feedback-next': continueAfterFeedback(); break;
+      case 'restart': if (!restart()) return; break;
+      default: return;
+    }
+    setLastNavigation(route.replaceAll('-', ' '));
+  }, [navigationEvent]);
+
   // ------------------------------------------------
   // UI
   // ------------------------------------------------
 
   return (
+    <div className="explorer-theme" data-explorer-theme={preferences.theme}>
     <main className="app-shell">
 
       {/* Header */}
@@ -280,9 +358,10 @@ function App() {
         <button
           className="brand"
           onClick={home}
+          disabled={screen === 'teacher'}
           aria-label="Back to home"
         >
-          <span className="brand-mark">✦</span>
+          <span className="brand-mark" aria-hidden="true"><AvatarArt avatar={preferences.avatar} fallback="✦" /></span>
           <span>Little Explorers</span>
         </button>
 
@@ -300,7 +379,16 @@ function App() {
         </div>
       </header>
 
+      {screen !== 'teacher' && <NavigationPanel enabled={navigationEnabled} connected={connected}
+        available={Boolean(backend?.phase4 && Object.hasOwn(backend.phase4, 'navigation_event'))}
+        screen={screen} lastAction={lastNavigation}
+        onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />}
+
+      {screen !== 'teacher' && <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />}
+
       <div className="page-content">
+
+        {screen === 'teacher' && <TeacherDashboard onClose={home} />}
 
         {/* Welcome Screen */}
 
@@ -322,6 +410,12 @@ function App() {
                 in a fun learning adventure.
               </p>
 
+              <PersonalizationPanel
+                preferences={preferences}
+                onChange={setPreferences}
+                onReset={() => setPreferences(DEFAULT_PREFERENCES)}
+              />
+
               <button
                 className="primary-btn"
                 onClick={() => setScreen(backend?.completed ? 'results' : 'mode')}
@@ -332,6 +426,7 @@ function App() {
               <p className="helper-text">
                 A grown-up can help you get ready.
               </p>
+              <button type="button" className="teacher-entry" onClick={() => { if (window.confirm('Open grown-up content tools?')) setScreen('teacher'); }}>Teacher content tools</button>
 
               <div className="backend-mini">
                 Backend profile: <b>{backend?.user_id || 'Waiting…'}</b>
@@ -343,7 +438,7 @@ function App() {
               <div className="art-sun">☀️</div>
               <div className="art-cloud cloud-one">☁️</div>
               <div className="art-cloud cloud-two">☁️</div>
-              <div className="art-kid">🧒🏻</div>
+              <div className="art-kid" aria-hidden="true"><AvatarArt avatar={preferences.avatar} /></div>
               <div className="art-block block-a">A</div>
               <div className="art-block block-b">B</div>
               <div className="art-block block-c">C</div>
@@ -499,7 +594,7 @@ function App() {
 
             <div className="setup-grid">
 
-              <CameraPreview />
+              <CameraPreview showAR arSnapshot={connected ? arSnapshot : null} />
 
               <div className="setup-side">
 
@@ -612,12 +707,12 @@ function App() {
                   'Waiting for the backend question…'}
               </h1>
 
-              <p className="game-instruction">
+              <p className={`game-instruction ${guidance.hint && !(backend?.show_hint && question?.hint) ? 'adaptive-emphasis' : ''}`}>
                 Choose the object that matches the question.
               </p>
 
               {engineMode === 'gaze' ? (
-                <GazeGamePreview gaze={backend?.gaze_selection} />
+                <GazeGamePreview gaze={backend?.gaze_selection} arSnapshot={connected ? arSnapshot : null} />
               ) : (
               <div className="object-stage">
 
@@ -636,7 +731,7 @@ function App() {
               )}
 
               {backend?.show_hint && question?.hint && (
-                <p className="hint-note">💡 Hint: {question.hint}</p>
+                <p className={`hint-note ${guidance.hint ? 'adaptive-emphasis' : ''}`}>💡 Hint: {question.hint}</p>
               )}
               {notices.map(notice => (
                 <p key={notice.code} className={notice.blocking ? 'warning-note' : 'hint-note'} role="status">
@@ -704,7 +799,7 @@ function App() {
 
               {engineMode === 'gaze' ? (
                 <p className="gaze-small-status">Look at the object in the large preview to the left. Hold your eyes there for 1.5 seconds.</p>
-              ) : <CameraPreview compact />}
+              ) : <CameraPreview compact showAR arSnapshot={connected ? arSnapshot : null} />}
 
               <h3>Your progress</h3>
 
@@ -807,7 +902,7 @@ function App() {
             </p>
 
             <button
-              className="primary-btn"
+              className={`primary-btn ${guidance.next ? 'adaptive-emphasis' : ''}`}
               onClick={continueAfterFeedback}
               disabled={nextPending.current}
             >
@@ -889,7 +984,7 @@ function App() {
       <footer className="footer">
 
         <span>
-          Little Explorers · HCI Phase II
+          Little Explorers · HCI Phase IV
         </span>
 
         <span className="footer-status">
@@ -908,6 +1003,7 @@ function App() {
       )}
 
     </main>
+    </div>
   );
 }
 

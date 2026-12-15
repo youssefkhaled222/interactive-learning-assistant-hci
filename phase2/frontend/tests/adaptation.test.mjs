@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from '../src/adaptation.js';
+const base = {question:{prompt:'Find an object'},phase4:{adaptation:{hint_emphasis:true,next_emphasis:true}}};
+const context = {enabled:true,connected:true,screen:'game',feedbackType:'correct'};
+const run = (state=base,ctx={},now=1000,receivedAt=1000) => adaptationForScreen({state,receivedAt},{...context,...ctx},now);
+const neutral={hint:false,next:false};
+test('explicit hint emphasis applies during an active question only',()=>assert.deepEqual(run(),{hint:true,next:false}));
+test('legacy or missing phase4 state stays neutral',()=>{ for(const s of [null,{}, {phase4:{}}, {phase4:{adaptation:null}}]) assert.deepEqual(run(s),neutral); });
+test('invalid flag types, arrays and raw expression cues never trigger adaptation',()=>{for(const a of [{hint_emphasis:'true'},{hint_emphasis:1},[],{cue:'frown'},{next_emphasis:true}]) assert.deepEqual(run({...base,phase4:{adaptation:a,expression:{cue:'frown',score:1}}}),neutral);});
+test('adult opt-in, connection and no socket errors are required',()=>{for(const c of [{enabled:false},{enabled:1},{connected:false},{socketError:'error'}]) assert.deepEqual(run(base,c),neutral);});
+test('snapshot freshness rejects expiry, future or nonfinite times',()=>{for(const n of [999,1000+ADAPTATION_SNAPSHOT_TTL_MS,NaN,Infinity]) assert.deepEqual(run(base,{},n),neutral); assert.equal(run(base,{},2499).hint,true);});
+test('simulation is never accepted as live adaptive guidance',()=>{for(const s of [{demo_mode:true},{event_source:'simulator'}]) assert.deepEqual(run({...base,...s}),neutral);});
+test('hint cannot emphasize during blocked, completed or awaiting-next state',()=>{for(const s of [{input_blocked:true},{completed:true},{awaiting_next:true},{question:null},{question:{prompt:' '}}]) assert.deepEqual(run({...base,...s}),neutral);});
+test('no emphasis on setup, calibration, welcome or results',()=>{for(const screen of ['welcome','mode','hand','eye','camera','results']) assert.deepEqual(run(base,{screen}),neutral);});
+test('next emphasis requires confirmed correct feedback and an available next action',()=>{const c={screen:'feedback'}; assert.deepEqual(run(base,c),neutral); for(const s of [{awaiting_next:true},{completed:true}]) assert.deepEqual(run({...base,...s},c),{hint:false,next:true});});
+test('retry and pending commands cannot highlight Next',()=>{const s={...base,awaiting_next:true}; for(const c of [{feedbackType:'incorrect'},{pending:true}]) assert.deepEqual(run(s,{screen:'feedback',...c}),neutral);});
+test('guidance does not mutate state or use reason text or question answer',()=>{const state=structuredClone(base);state.phase4.adaptation.reason='<untrusted>';state.question.answer='apple';const before=structuredClone(state);assert.deepEqual(run(state),{hint:true,next:false});assert.deepEqual(state,before);});
