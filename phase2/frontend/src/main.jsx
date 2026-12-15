@@ -5,6 +5,8 @@ import './style.css';
 import './personalization.css';
 import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
 import NavigationPanel from './NavigationPanel.jsx';
+import AdaptiveGuidancePanel from './AdaptiveGuidancePanel.jsx';
+import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from './adaptation.js';
 import { createNavigationGate, navigationRoute } from './navigation.js';
 import { readPreferences, savePreferences, DEFAULT_PREFERENCES, AVATARS, THEMES } from './personalization.js';
 import CameraPreview from './CameraPreview.jsx';
@@ -153,6 +155,15 @@ function App() {
   const [localSelection, setLocalSelection] = useState('');
   const [feedbackType, setFeedbackType] = useState('');
   const [navigationEnabled, setNavigationEnabled] = useState(false);
+  const [adaptiveEnabled, setAdaptiveEnabled] = useState(false);
+  const [expiredSnapshot, setExpiredSnapshot] = useState(null);
+
+  useEffect(() => {
+    if (!adaptiveEnabled || !connected || !arSnapshot) return;
+    const remaining = ADAPTATION_SNAPSHOT_TTL_MS - (performance.now() - arSnapshot.receivedAt);
+    const timeout = setTimeout(() => setExpiredSnapshot(arSnapshot), Math.max(0, remaining));
+    return () => clearTimeout(timeout);
+  }, [adaptiveEnabled, connected, arSnapshot]);
   const [lastNavigation, setLastNavigation] = useState('');
   const handledNavigation = useRef(null);
 
@@ -224,6 +235,9 @@ function App() {
   const notices = Array.isArray(backend?.notices) ? backend.notices : [];
   const questionDone = backend?.questions_completed ?? backend?.question_index ?? 0;
   const stars = earnedStars(questionDone, total);
+  const guidance = adaptationForScreen(expiredSnapshot === arSnapshot ? null : arSnapshot, {
+    enabled: adaptiveEnabled, connected, socketError, screen, feedbackType, pending: nextPending.current
+  }, performance.now());
 
   // ------------------------------------------------
   // Navigation Functions
@@ -366,6 +380,8 @@ function App() {
         available={Boolean(backend?.phase4 && Object.hasOwn(backend.phase4, 'navigation_event'))}
         screen={screen} lastAction={lastNavigation}
         onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />
+
+      <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />
 
       <div className="page-content">
 
@@ -685,7 +701,7 @@ function App() {
                   'Waiting for the backend question…'}
               </h1>
 
-              <p className="game-instruction">
+              <p className={`game-instruction ${guidance.hint && !(backend?.show_hint && question?.hint) ? 'adaptive-emphasis' : ''}`}>
                 Choose the object that matches the question.
               </p>
 
@@ -709,7 +725,7 @@ function App() {
               )}
 
               {backend?.show_hint && question?.hint && (
-                <p className="hint-note">💡 Hint: {question.hint}</p>
+                <p className={`hint-note ${guidance.hint ? 'adaptive-emphasis' : ''}`}>💡 Hint: {question.hint}</p>
               )}
               {notices.map(notice => (
                 <p key={notice.code} className={notice.blocking ? 'warning-note' : 'hint-note'} role="status">
@@ -880,7 +896,7 @@ function App() {
             </p>
 
             <button
-              className="primary-btn"
+              className={`primary-btn ${guidance.next ? 'adaptive-emphasis' : ''}`}
               onClick={continueAfterFeedback}
               disabled={nextPending.current}
             >
