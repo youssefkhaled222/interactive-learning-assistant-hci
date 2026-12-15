@@ -33,6 +33,7 @@ const screenNames = {
 
 function useGameSocket() {
   const [state, setState] = useState(null);
+  const [arSnapshot, setArSnapshot] = useState(null);
   const [connected, setConnected] = useState(false);
   const [socket, setSocket] = useState(null);
   const [socketError, setSocketError] = useState('');
@@ -59,6 +60,7 @@ function useGameSocket() {
 
           if (data.type === 'state' && active) {
             setState(data.payload);
+            setArSnapshot({ state: data.payload, receivedAt: performance.now() });
             setSocketError('');
           } else if (data.type === 'error' && active) {
             setSocketError(data.message || 'Backend rejected the command.');
@@ -71,6 +73,7 @@ function useGameSocket() {
       ws.onclose = () => {
         if (active) {
           setConnected(false);
+          setArSnapshot(null);
           setSocket(null);
           retry = setTimeout(connect, 1500);
         }
@@ -110,6 +113,7 @@ function useGameSocket() {
 
   return {
     state,
+    arSnapshot,
     connected,
     sendCommand,
     socketError
@@ -123,6 +127,7 @@ function useGameSocket() {
 function App() {
   const {
     state: backend,
+    arSnapshot,
     connected,
     sendCommand,
     socketError
@@ -514,7 +519,7 @@ function App() {
 
             <div className="setup-grid">
 
-              <CameraPreview />
+              <CameraPreview showAR arSnapshot={connected ? arSnapshot : null} />
 
               <div className="setup-side">
 
@@ -632,7 +637,7 @@ function App() {
               </p>
 
               {engineMode === 'gaze' ? (
-                <GazeGamePreview gaze={backend?.gaze_selection} />
+                <GazeGamePreview gaze={backend?.gaze_selection} arSnapshot={connected ? arSnapshot : null} />
               ) : (
               <div className="object-stage">
 
@@ -719,7 +724,7 @@ function App() {
 
               {engineMode === 'gaze' ? (
                 <p className="gaze-small-status">Look at the object in the large preview to the left. Hold your eyes there for 1.5 seconds.</p>
-              ) : <CameraPreview compact />}
+              ) : <CameraPreview compact showAR arSnapshot={connected ? arSnapshot : null} />}
 
               <h3>Your progress</h3>
 

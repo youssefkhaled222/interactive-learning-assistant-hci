@@ -3,7 +3,7 @@ import CameraPreview from './CameraPreview.jsx';
 import { previewRectFromImage, sendGaze } from './gazeClient.js';
 
 /** Only sends live preview DOM geometry, never game answers or gaze guesses. */
-export default function GazeGamePreview({ gaze }) {
+export default function GazeGamePreview({ gaze, arSnapshot }) {
   const container = useRef(null);
   const [pixels, setPixels] = useState(null);
 
@@ -41,7 +41,7 @@ export default function GazeGamePreview({ gaze }) {
   const progress = Math.max(0, Math.min(100, (gaze?.progress || 0)*100));
   return (
     <div className="gaze-object-preview" ref={container}>
-      <CameraPreview />
+      <CameraPreview showAR arSnapshot={arSnapshot} />
       {pixels && point && (
         <div className="gaze-aim-dot" aria-label="Estimated eye gaze position"
              style={{

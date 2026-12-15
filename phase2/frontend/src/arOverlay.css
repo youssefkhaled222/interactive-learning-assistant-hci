@@ -1,0 +1,5 @@
+/* Overlay is confined to the painted image; no hit-testing or layout shifts. */
+.ar-camera-stage { position: relative; width: 100%; min-width: 0; }
+.ar-overlay { position: absolute; display: block; pointer-events: none; overflow: hidden; z-index: 1; }
+.ar-toggle { min-height: 44px; margin: 5px 6px 0; padding: 5px 12px; border: 1px solid var(--explorer-border,#a9cce6); border-radius: 12px; color: var(--explorer-ink,#24466c); background: #fff; font-weight: 700; font-size: 12px; }
+.ar-toggle[aria-pressed="true"] { background: var(--explorer-selected,#d6edff); }
