@@ -13,14 +13,21 @@ REGISTERED = {
     "demo-device-beginner": {"user_id": "learner_01", "level": "beginner"},
     "demo-device-advanced": {"user_id": "learner_02", "level": "advanced"},
 }
+FACE_PROFILES = {
+    "learner_01": {"level": "beginner"},
+    "learner_02": {"level": "advanced"},
+}
+_NO_PENDING = object()
 
 EVENT_TYPES = (
     "device.discovered", "device.lost", "pose.tracking", "hand.tracking", "gaze.tracking", "camera.status",
     "lighting.changed", "mode.selected", "gesture.recognized",
+    "face.identified", "expression.observed",
     "game.select", "game.next", "game.restart",
 )
 LIGHTING_LEVELS = ("good", "low", "unknown")
 MODES = ("gesture", "gaze")
+EXPRESSION_CUES = ("smile", "frown", "neutral", "unknown")
 DUPLICATE_SELECT_WINDOW_S = 1.5
 
 MESSAGES = {
@@ -37,7 +44,7 @@ def _is_number(value):
 
 
 class Engine:
-    def __init__(self, require_next=False, clock=time.monotonic, require_sensor_ready=False):
+    def __init__(self, require_next=False, clock=time.monotonic, require_sensor_ready=False, face_profiles=None):
         # require_next=False keeps the starter's auto-advance contract.
         # require_next=True follows the Phase I "Next object" step (needs game.next).
         self.require_next = require_next
@@ -48,8 +55,13 @@ class Engine:
         self._camera_problem = False
         self._last_device_ts = None
         self._last_select = None
+        self._face_profiles = deepcopy(FACE_PROFILES) if face_profiles is None else deepcopy(face_profiles)
+        self._face_user_id = None
+        self._pending_face_switch = _NO_PENDING
         self.state = {
             "user_id": "guest", "level": "guest", "connected_device": None,
+            "identity_source": "guest",
+            "expression": {"cue": "unknown", "score": None},
             "mode": "gesture", "tracking": False, "hand_tracking": False, "gaze_tracking":False, "gaze_calibrated":False, "camera_ready": False,
             "lighting": "unknown", "status": "Ready for setup", "last_gesture": None,
             "question_index": 0, "completed": False, "first_try_correct": 0,
@@ -57,6 +69,10 @@ class Engine:
             "questions_completed": 0, "awaiting_next": False,
             "event_source": "none", "demo_mode": False,
         }
+
+    def set_face_profiles(self, profiles):
+        """Update known enrolled face-ID -> pack-level mappings."""
+        self._face_profiles = deepcopy(profiles)
 
     # ----- read model -------------------------------------------------
     def block_reason(self):
@@ -122,7 +138,43 @@ class Engine:
             s["status"] = self._block_message(reason)
         s["notices"] = self.notices()
         s["require_next"] = self.require_next
+        identity_source = s.pop("identity_source")
+        expression = s.pop("expression")
+        s["phase4"] = {
+            "identity_source": identity_source,
+            "expression": expression,
+            "adaptation": self._compute_adaptation(s, reason, expression),
+        }
         return s
+
+    def _compute_adaptation(self, view_state, block_reason, expression):
+        if view_state["demo_mode"] or block_reason is not None:
+            return {"hint_emphasis": False, "next_emphasis": False, "reason": None}
+        cue = expression.get("cue")
+        score = expression.get("score")
+        if score is None:
+            return {"hint_emphasis": False, "next_emphasis": False, "reason": None}
+        hint_emphasis = (
+            cue == "frown"
+            and score >= 0.40
+            and not view_state["completed"]
+            and not view_state["awaiting_next"]
+        )
+        next_emphasis = (
+            cue == "smile"
+            and score >= 0.45
+            and (view_state["awaiting_next"] or view_state["completed"])
+        )
+        reason = None
+        if hint_emphasis:
+            reason = "visible_frown_cue"
+        elif next_emphasis:
+            reason = "visible_smile_cue"
+        return {
+            "hint_emphasis": hint_emphasis,
+            "next_emphasis": next_emphasis,
+            "reason": reason,
+        }
 
     # ----- session helpers ------------------------------------------------
     def reset_session(self):
@@ -194,6 +246,26 @@ class Engine:
             obj = event.get("object")
             if not isinstance(obj, str) or not obj.strip():
                 raise ValueError("Selection needs an 'object'")
+        elif t == "face.identified":
+            uid = event.get("user_id")
+            if uid is not None and (not isinstance(uid, str) or not uid.strip() or uid.strip().lower() == "guest"):
+                raise ValueError("face.identified user_id must be a non-empty string or null")
+            seq = event.get("frame_sequence")
+            if type(seq) is not int or seq < 1:
+                raise ValueError("face.identified needs positive integer frame_sequence")
+        elif t == "expression.observed":
+            cue = event.get("cue")
+            if cue not in EXPRESSION_CUES:
+                raise ValueError("expression.observed has unsupported cue")
+            seq = event.get("frame_sequence")
+            if type(seq) is not int or seq < 1:
+                raise ValueError("expression.observed needs positive integer frame_sequence")
+            score = event.get("score")
+            if cue == "unknown":
+                if score is not None:
+                    raise ValueError("unknown expression cue requires null score")
+            elif not _is_number(score) or not math.isfinite(score) or not 0 <= score <= 1:
+                raise ValueError("expression score must be finite in [0, 1]")
         return t
 
     # ----- event handling -----------------------------------------------
@@ -223,10 +295,15 @@ class Engine:
         if device == self.state["connected_device"]:
             return  # repeated BLE advertisement: keep the running session untouched
         profile = REGISTERED.get(device)
+        if self._face_user_id is not None and self.state["identity_source"] == "face":
+            # Confirmed face enrollment has precedence over BLE; keep running session intact.
+            self.state["connected_device"] = device
+            return
         user_id = profile["user_id"] if profile else "guest"
         level = profile["level"] if profile else "guest"
+        identity_source = "ble" if profile else "guest"
         learner_changed = (user_id, level) != (self.state["user_id"], self.state["level"])
-        self.state.update(connected_device=device, user_id=user_id, level=level)
+        self.state.update(connected_device=device, user_id=user_id, level=level, identity_source=identity_source)
         if learner_changed:
             self.reset_session()
         if profile:
@@ -244,11 +321,61 @@ class Engine:
         if lost is not None and lost.strip() != current:
             return  # loss report for an older device must not remove the newer one
         self._record_device_ts(event)
+        if self._face_user_id is not None and self.state["identity_source"] == "face":
+            self.state["connected_device"] = None
+            return
         learner_changed = self.state["level"] != "guest"
-        self.state.update(user_id="guest", level="guest", connected_device=None)
+        self.state.update(user_id="guest", level="guest", connected_device=None, identity_source="guest")
         if learner_changed:
             self.reset_session()
         self.state["status"] = "Device lost; guest content loaded"
+
+    def _apply_face_identity(self, uid):
+        profile = self._face_profiles.get(uid) if uid is not None else None
+        if profile is not None:
+            new_uid = uid
+            new_level = profile["level"]
+            new_source = "face"
+            self._face_user_id = uid
+            status = f"Enrolled face profile loaded: {PACK_INFO[new_level]['pack_title']}"
+        else:
+            self._face_user_id = None
+            ble_profile = REGISTERED.get(self.state["connected_device"]) if self.state["connected_device"] else None
+            if ble_profile is not None:
+                new_uid = ble_profile["user_id"]
+                new_level = ble_profile["level"]
+                new_source = "ble"
+                status = f"Face not identified; using BLE profile: {PACK_INFO[new_level]['pack_title']}"
+            else:
+                new_uid = "guest"
+                new_level = "guest"
+                new_source = "guest"
+                status = "Unknown face: guest content loaded" if uid is not None else "Face not identified; guest content loaded"
+
+        learner_changed = (new_uid, new_level) != (self.state["user_id"], self.state["level"])
+        self.state.update(user_id=new_uid, level=new_level, identity_source=new_source)
+        if learner_changed:
+            self.reset_session()
+        self.state["status"] = status
+
+    def _on_face_identified(self, event):
+        uid = event["user_id"].strip() if event["user_id"] is not None else None
+        effective_uid = uid if (uid is not None and uid in self._face_profiles) else None
+        if effective_uid == self._face_user_id and (
+            effective_uid is not None or self.state["identity_source"] != "face"
+        ):
+            self._pending_face_switch = _NO_PENDING
+            return  # stable identity; avoid repeated session resets
+        if self._session_in_progress():
+            self._pending_face_switch = uid
+            return
+        self._pending_face_switch = _NO_PENDING
+        self._apply_face_identity(uid)
+
+    def _on_expression_observed(self, event):
+        cue = event["cue"]
+        score = float(event["score"]) if event["score"] is not None else None
+        self.state["expression"] = {"cue": cue, "score": score}
 
     def _on_pose_tracking(self, event):
         visible = event["visible"]
@@ -354,4 +481,9 @@ class Engine:
 
     def _on_game_restart(self, event):
         self.reset_session()
-        self.state["status"] = "New session"
+        if self._pending_face_switch is not _NO_PENDING:
+            pending = self._pending_face_switch
+            self._pending_face_switch = _NO_PENDING
+            self._apply_face_identity(pending)
+        else:
+            self.state["status"] = "New session"

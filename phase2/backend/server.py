@@ -16,6 +16,8 @@ from sensor_events import validate_sensor_event
 from object_tracking import ObjectTracker
 from hand_selection import HandSelectionGate  # HCI_REAL_PINCH_V4
 from gaze_dwell import GazeDwellGate  # HCI_GAZE_V6
+from face_monitor import FaceEventGate
+from face_profiles import FaceProfileStore
 from target_matching import resolve_target
 
 try:
@@ -37,6 +39,7 @@ lock = asyncio.Lock()
 object_tracker = ObjectTracker()
 hand_selection_gate = HandSelectionGate()
 gaze_gate = GazeDwellGate()
+face_gate = FaceEventGate()
 last_pinch_diagnostic_at = 0.0
 
 
@@ -89,6 +92,13 @@ async def detector_watchdog():
                 engine.handle({'type':'gaze.tracking', 'visible':False,
                                'calibrated':False, 'source':'mediapipe-gaze'})
                 await broadcast(current_state())
+            face_gate.sync_engine(engine)
+            if face_gate.expired():
+                engine.handle({'type': 'expression.observed', 'cue': 'unknown',
+                               'score': None, 'frame_sequence': 1, 'source': 'mediapipe-face'})
+                engine.handle({'type': 'face.identified', 'user_id': None,
+                               'frame_sequence': 1, 'source': 'mediapipe-face'})
+                await broadcast(current_state())
 
 
 async def apply_event(event):
@@ -100,6 +110,13 @@ async def apply_event(event):
     doesn't necessarily emit a final pose.tracking=false.
     """
     async with lock:
+        face_gate.sync_engine(engine)
+        if event['type'] in ('face.identified', 'expression.observed'):
+            face_gate.observe(event)
+            engine.handle(event)
+            state = current_state()
+            await broadcast(state)
+            return state
         if event['type'] == 'gaze.point':
             if event['source'] != 'mediapipe-gaze':
                 raise ValueError('gaze.point requires the local MediaPipe gaze adapter')
@@ -255,8 +272,21 @@ async def ws_client(ws):
         subscribers.discard(ws)
 
 
+def sync_local_face_profiles(target_engine, store_path=None):
+    """Merge locally enrolled adult demo profile levels into the live server engine."""
+    try:
+        store = FaceProfileStore() if store_path is None else FaceProfileStore(store_path)
+        merged = dict(target_engine._face_profiles)
+        for meta in store.list_profiles():
+            merged[meta["user_id"]] = {"level": meta["level"]}
+        target_engine.set_face_profiles(merged)
+    except (OSError, ValueError) as exc:
+        logging.warning("Could not load local face profiles: %s", exc)
+
+
 async def main():
     logging.basicConfig(level=logging.INFO)
+    sync_local_face_profiles(engine)
     tcp = await asyncio.start_server(tcp_client, HOST, TCP_PORT, limit=16384)
     async with tcp, serve(ws_client, HOST, WS_PORT,
                           origins=ALLOWED_WS_ORIGINS, max_size=8192):

@@ -218,12 +218,19 @@ def run(args):
     print(f'Gaze calibration: http://{HOST}:{args.http_port} (browser origin restricted)', flush=True)
     print(f'Face camera index {args.camera}. No face frames recorded, saved, or sent to game backend.', flush=True)
     print('Look at nine UI dots; adult clicks Capture after 1 second. Then gaze at objects in LARGE camera preview.', flush=True)
+    face_state = None
+    if getattr(args, 'with_face', False):
+        from face_monitor import FaceMonitorState
+        from face_profiles import FaceProfileStore
+        face_state = FaceMonitorState(store=FaceProfileStore(args.face_store))
+        print(f'Shared face camera mode active on camera {args.camera} (no duplicate capture).', flush=True)
     vision = mp.tasks.vision
     opts = vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(args.model)),
         running_mode=vision.RunningMode.VIDEO, num_faces=1,
         min_face_detection_confidence=0.5, min_face_presence_confidence=0.5,
-        min_tracking_confidence=0.5)
+        min_tracking_confidence=0.5,
+        output_face_blendshapes=bool(face_state is not None))
     last_ts = -1
     started = time.monotonic()
     last_send = 0.0
@@ -234,7 +241,10 @@ def run(args):
                 ok, frame = camera.read()
                 if not ok:
                     # Pause rather than using an old frozen image to score.
-                    state.observe(None, time.monotonic())
+                    now = time.monotonic()
+                    state.observe(None, now)
+                    if face_state is not None:
+                        face_state.observe_features(None, 'unknown', None, now)
                     time.sleep(0.1)
                     continue
                 image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -245,8 +255,13 @@ def run(args):
                 feature = eye_features(result.face_landmarks[0]) if len(result.face_landmarks) == 1 else None
                 now = time.monotonic()
                 event = state.observe(feature, now)
+                face_events = face_state.observe_result(result, now) if face_state is not None else None
                 if now - last_send >= 0.15:
                     state.last_backend_ok = post_backend(event)
+                    if face_events is not None:
+                        ok_face = post_backend(face_events[0])
+                        ok_expr = post_backend(face_events[1])
+                        face_state.last_backend_ok = ok_face and ok_expr
                     last_send = now
                 if now - last_log >= 3:
                     info = state.health()
@@ -267,6 +282,10 @@ def main():
                    help='SECOND, player-facing webcam index (YOLO already owns object camera 0)')
     p.add_argument('--model', type=Path, default=Path('models/face_landmarker.task'))
     p.add_argument('--http-port', type=int, default=HTTP_PORT)
+    p.add_argument('--with-face', action='store_true',
+                   help='Share this face camera with opt-in face identification & expression cues (no second VideoCapture)')
+    p.add_argument('--face-store', type=Path, default=Path('templates/local/face_profiles.json'),
+                   help='Local consented face profile store path when --with-face is enabled')
     args = p.parse_args()
     try:
         run(args)
