@@ -1,0 +1,1 @@
+participant_id,condition,condition_order,session_id,tested_commit,interaction_mode,completion_status,elapsed_seconds,questions_completed,first_try_correct,wrong_attempts,unintended_activations,tracking_interruptions,navigation_attempts,ease_rating_1_to_5,failure_reason

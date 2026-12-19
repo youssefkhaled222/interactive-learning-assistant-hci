@@ -2,7 +2,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import './personalization.css';
+import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
+import NavigationPanel from './NavigationPanel.jsx';
+import AdaptiveGuidancePanel from './AdaptiveGuidancePanel.jsx';
+import TeacherDashboard from './TeacherDashboard.jsx';
+import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from './adaptation.js';
+import { createNavigationGate, navigationRoute } from './navigation.js';
+import { readPreferences, savePreferences, DEFAULT_PREFERENCES, AVATARS, THEMES } from './personalization.js';
 import CameraPreview from './CameraPreview.jsx';
+import GazeCalibration from './GazeCalibration.jsx'; // HCI_GAZE_V6
+import GazeGamePreview from './GazeGamePreview.jsx';
 import { feedbackChange, feedbackNextAction, visibleDetections, earnedStars, nextScreenAfterSetup } from './gameUiState.js';
 
 const icons = {
@@ -13,6 +23,7 @@ const icons = {
 
 const screenNames = {
   welcome: 'Welcome',
+  teacher: 'Teacher content',
   mode: 'Choose a Mode',
   hand: 'Hand Gesture Tutorial',
   eye: 'Eye Tracking Calibration',
@@ -28,6 +39,8 @@ const screenNames = {
 
 function useGameSocket() {
   const [state, setState] = useState(null);
+  const [arSnapshot, setArSnapshot] = useState(null);
+  const [navigationEvent, setNavigationEvent] = useState(null);
   const [connected, setConnected] = useState(false);
   const [socket, setSocket] = useState(null);
   const [socketError, setSocketError] = useState('');
@@ -36,8 +49,10 @@ function useGameSocket() {
     let ws;
     let active = true;
     let retry;
+    const navigationGate = createNavigationGate();
 
     const connect = () => {
+      navigationGate.beginConnection();
       ws = new WebSocket('ws://127.0.0.1:8766');
 
       ws.onopen = () => {
@@ -54,6 +69,9 @@ function useGameSocket() {
 
           if (data.type === 'state' && active) {
             setState(data.payload);
+            const intent = navigationGate.receive(data.payload);
+            if (intent) setNavigationEvent(intent);
+            setArSnapshot({ state: data.payload, receivedAt: performance.now() });
             setSocketError('');
           } else if (data.type === 'error' && active) {
             setSocketError(data.message || 'Backend rejected the command.');
@@ -66,6 +84,8 @@ function useGameSocket() {
       ws.onclose = () => {
         if (active) {
           setConnected(false);
+          setArSnapshot(null);
+          setNavigationEvent(null);
           setSocket(null);
           retry = setTimeout(connect, 1500);
         }
@@ -105,6 +125,8 @@ function useGameSocket() {
 
   return {
     state,
+    arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
@@ -118,15 +140,34 @@ function useGameSocket() {
 function App() {
   const {
     state: backend,
+    arSnapshot,
+    navigationEvent,
     connected,
     sendCommand,
     socketError
   } = useGameSocket();
 
   const [screen, setScreen] = useState('welcome');
+  const [preferences, setPreferences] = useState(() => readPreferences());
+
+  useEffect(() => {
+    savePreferences(preferences);
+  }, [preferences]);
   const [mode, setMode] = useState('gesture');
   const [localSelection, setLocalSelection] = useState('');
   const [feedbackType, setFeedbackType] = useState('');
+  const [navigationEnabled, setNavigationEnabled] = useState(false);
+  const [adaptiveEnabled, setAdaptiveEnabled] = useState(false);
+  const [expiredSnapshot, setExpiredSnapshot] = useState(null);
+
+  useEffect(() => {
+    if (!adaptiveEnabled || !connected || !arSnapshot) return;
+    const remaining = ADAPTATION_SNAPSHOT_TTL_MS - (performance.now() - arSnapshot.receivedAt);
+    const timeout = setTimeout(() => setExpiredSnapshot(arSnapshot), Math.max(0, remaining));
+    return () => clearTimeout(timeout);
+  }, [adaptiveEnabled, connected, arSnapshot]);
+  const [lastNavigation, setLastNavigation] = useState('');
+  const handledNavigation = useRef(null);
 
   const previous = useRef(null);
   const nextPending = useRef(false);
@@ -196,30 +237,35 @@ function App() {
   const notices = Array.isArray(backend?.notices) ? backend.notices : [];
   const questionDone = backend?.questions_completed ?? backend?.question_index ?? 0;
   const stars = earnedStars(questionDone, total);
+  const guidance = adaptationForScreen(expiredSnapshot === arSnapshot ? null : arSnapshot, {
+    enabled: adaptiveEnabled, connected, socketError, screen, feedbackType, pending: nextPending.current
+  }, performance.now());
 
   // ------------------------------------------------
   // Navigation Functions
   // ------------------------------------------------
 
-  function chooseMode(next) {
-    setMode(next);
-
-    sendCommand('mode.selected', {
+  function chooseMode(next, requireSent = false) {
+    const sent = sendCommand('mode.selected', {
       mode: next === 'hand' ? 'gesture' : 'gaze'
     });
 
+    if (requireSent && !sent) return false;
+    setMode(next);
     setScreen(next === 'hand' ? 'hand' : 'eye');
+    return true;
   }
 
   function restart() {
     const sent = sendCommand('game.restart', {});
 
-    if (!sent) return;
+    if (!sent) return false;
 
     previous.current = null; // a new session is not a new selection
     setLocalSelection('');
     setFeedbackType('');
     setScreen('game');
+    return true;
   }
 
   function continueAfterFeedback() {
@@ -265,11 +311,45 @@ function App() {
     nextPending.current = false;
   }
 
+  // Navigation is intentionally opt-in and consumes one fresh broker intent.
+  // Never replay a pending event after toggling, changing screen or reconnecting.
+  useEffect(() => {
+    if (!connected) setLastNavigation('');
+  }, [connected]);
+
+  useEffect(() => {
+    if (!navigationEvent || handledNavigation.current === navigationEvent) return;
+    handledNavigation.current = navigationEvent;
+    const route = navigationRoute(navigationEvent, {
+      enabled: navigationEnabled, connected, backend, socketError, demo: isDemo,
+      screen, mode, feedbackType, pending: nextPending.current
+    });
+    if (!route) return;
+    switch (route) {
+      case 'start': setScreen(backend?.completed ? 'results' : 'mode'); break;
+      case 'cycle-avatar': setPreferences(p => ({...p, avatar: AVATARS[(AVATARS.indexOf(p.avatar)+1)%AVATARS.length]})); break;
+      case 'cycle-theme': setPreferences(p => ({...p, theme: THEMES[(THEMES.indexOf(p.theme)+1)%THEMES.length]})); break;
+      case 'skip-avatar': setPreferences(p => ({...p, avatar:'skip'})); break;
+      case 'choose-hand': if (!chooseMode('hand', true)) return; break;
+      case 'choose-eye': if (!chooseMode('eye', true)) return; break;
+      case 'home': home(); break;
+      case 'mode': setScreen('mode'); break;
+      case 'setup': setScreen('camera'); break;
+      case 'tutorial': setScreen(mode === 'hand' ? 'hand' : 'eye'); break;
+      case 'open-game': setLocalSelection(''); setScreen(nextScreenAfterSetup(backend)); break;
+      case 'feedback-next': continueAfterFeedback(); break;
+      case 'restart': if (!restart()) return; break;
+      default: return;
+    }
+    setLastNavigation(route.replaceAll('-', ' '));
+  }, [navigationEvent]);
+
   // ------------------------------------------------
   // UI
   // ------------------------------------------------
 
   return (
+    <div className="explorer-theme" data-explorer-theme={preferences.theme}>
     <main className="app-shell">
 
       {/* Header */}
@@ -278,9 +358,10 @@ function App() {
         <button
           className="brand"
           onClick={home}
+          disabled={screen === 'teacher'}
           aria-label="Back to home"
         >
-          <span className="brand-mark">✦</span>
+          <span className="brand-mark" aria-hidden="true"><AvatarArt avatar={preferences.avatar} fallback="✦" /></span>
           <span>Little Explorers</span>
         </button>
 
@@ -298,7 +379,16 @@ function App() {
         </div>
       </header>
 
+      {screen !== 'teacher' && <NavigationPanel enabled={navigationEnabled} connected={connected}
+        available={Boolean(backend?.phase4 && Object.hasOwn(backend.phase4, 'navigation_event'))}
+        screen={screen} lastAction={lastNavigation}
+        onToggle={() => { setNavigationEnabled(v => !v); setLastNavigation(''); }} />}
+
+      {screen !== 'teacher' && <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />}
+
       <div className="page-content">
+
+        {screen === 'teacher' && <TeacherDashboard onClose={home} />}
 
         {/* Welcome Screen */}
 
@@ -320,6 +410,12 @@ function App() {
                 in a fun learning adventure.
               </p>
 
+              <PersonalizationPanel
+                preferences={preferences}
+                onChange={setPreferences}
+                onReset={() => setPreferences(DEFAULT_PREFERENCES)}
+              />
+
               <button
                 className="primary-btn"
                 onClick={() => setScreen(backend?.completed ? 'results' : 'mode')}
@@ -330,6 +426,7 @@ function App() {
               <p className="helper-text">
                 A grown-up can help you get ready.
               </p>
+              <button type="button" className="teacher-entry" onClick={() => { if (window.confirm('Open grown-up content tools?')) setScreen('teacher'); }}>Teacher content tools</button>
 
               <div className="backend-mini">
                 Backend profile: <b>{backend?.user_id || 'Waiting…'}</b>
@@ -341,7 +438,7 @@ function App() {
               <div className="art-sun">☀️</div>
               <div className="art-cloud cloud-one">☁️</div>
               <div className="art-cloud cloud-two">☁️</div>
-              <div className="art-kid">🧒🏻</div>
+              <div className="art-kid" aria-hidden="true"><AvatarArt avatar={preferences.avatar} /></div>
               <div className="art-block block-a">A</div>
               <div className="art-block block-b">B</div>
               <div className="art-block block-c">C</div>
@@ -365,7 +462,7 @@ function App() {
               <h1>How would you like to play?</h1>
 
               <p>
-                Hand gestures are being connected. Eye tracking is a layout preview only.
+                Use real hand gestures or calibrated eye tracking with two cameras.
               </p>
             </div>
 
@@ -390,12 +487,12 @@ function App() {
                 onClick={() => chooseMode('eye')}
               >
                 <span className="mode-icon">👀</span>
-                <h2>Eye Tracking <small className="mode-preview-label">Preview only</small></h2>
+                <h2>Eye Tracking</h2>
                 <p>
-                  See the planned gaze calibration layout. Live gaze selection is not available yet.
+                  Look at a camera preview and hold your gaze on a detected object for 1.5 seconds.
                 </p>
                 <span className="card-action">
-                  View preview →
+                  Choose this way →
                 </span>
               </button>
 
@@ -478,42 +575,10 @@ function App() {
           </section>
         )}
 
-        {/* Eye Tracking Calibration */}
-
+        {/* Eye Tracking Calibration — real face camera, no fabricated gaze */}
         {screen === 'eye' && (
-          <section className="standard-panel">
-
-            <div className="section-heading">
-              <span className="eyebrow">Let’s get ready</span>
-              <h1>Look at the targets</h1>
-              <p>Visual layout preview only. Real gaze calibration is not yet implemented.</p>
-            </div>
-
-            <div className="calibration-box">
-
-              {['one', 'two', 'three', 'four'].map(n => (
-                <span key={n} className={`target target-${n}`} aria-hidden="true" />
-              ))}
-
-              <div className="calibration-center">👁️</div>
-
-              <span className="calibration-hint">
-                UI preview only — gaze calibration is not connected
-              </span>
-
-            </div>
-
-            <p className="warning-note" role="status">
-              Eye tracking and gaze dwell are not available in this build.
-              Clicking a dot would not calibrate a camera.
-            </p>
-            <div className="button-row centered">
-              <button className="secondary-btn" onClick={() => setScreen('mode')}>
-                Back to mode selection
-              </button>
-            </div>
-
-          </section>
+          <GazeCalibration onContinue={() => setScreen('camera')}
+                           onBack={() => setScreen('mode')} />
         )}
 
         {/* Camera and Object Setup */}
@@ -529,7 +594,7 @@ function App() {
 
             <div className="setup-grid">
 
-              <CameraPreview />
+              <CameraPreview showAR arSnapshot={connected ? arSnapshot : null} />
 
               <div className="setup-side">
 
@@ -543,7 +608,7 @@ function App() {
 
                 <div className="readiness">
                   <b>
-                    Hand-tracking camera: {backend?.camera_ready ? 'Ready' : 'Not ready'}
+                    {engineMode === 'gaze' ? 'Hand camera (not used for gaze)' : 'Hand-tracking camera'}: {backend?.camera_ready ? 'Ready' : 'Not ready'}
                   </b>
                   <p>
                     This readiness belongs to hand tracking, not the separate YOLO object detector.
@@ -642,10 +707,13 @@ function App() {
                   'Waiting for the backend question…'}
               </h1>
 
-              <p className="game-instruction">
+              <p className={`game-instruction ${guidance.hint && !(backend?.show_hint && question?.hint) ? 'adaptive-emphasis' : ''}`}>
                 Choose the object that matches the question.
               </p>
 
+              {engineMode === 'gaze' ? (
+                <GazeGamePreview gaze={backend?.gaze_selection} arSnapshot={connected ? arSnapshot : null} />
+              ) : (
               <div className="object-stage">
 
                 <span className="big-object" aria-hidden="true">🔎</span>
@@ -660,9 +728,10 @@ function App() {
                 </span>
 
               </div>
+              )}
 
               {backend?.show_hint && question?.hint && (
-                <p className="hint-note">💡 Hint: {question.hint}</p>
+                <p className={`hint-note ${guidance.hint ? 'adaptive-emphasis' : ''}`}>💡 Hint: {question.hint}</p>
               )}
               {notices.map(notice => (
                 <p key={notice.code} className={notice.blocking ? 'warning-note' : 'hint-note'} role="status">
@@ -671,6 +740,11 @@ function App() {
               ))}
               {backend?.input_blocked && (
                 <p className="warning-note">Selections are blocked until sensors are ready.</p>
+              )}
+              {engineMode === 'gesture' && backend?.hand_selection?.hint && (
+                <p className="hint-note" role="status">
+                  Hand selection: {backend.hand_selection.hint}
+                </p>
               )}
 
               {choices.length ? (
@@ -723,7 +797,9 @@ function App() {
 
             <aside className="game-aside">
 
-              <CameraPreview compact />
+              {engineMode === 'gaze' ? (
+                <p className="gaze-small-status">Look at the object in the large preview to the left. Hold your eyes there for 1.5 seconds.</p>
+              ) : <CameraPreview compact showAR arSnapshot={connected ? arSnapshot : null} />}
 
               <h3>Your progress</h3>
 
@@ -769,6 +845,13 @@ function App() {
                     ? 'Ready'
                     : 'Not ready'}
                 </span>
+                <span>
+                  Pinch stage: {backend?.hand_selection?.phase || 'Not connected'}
+                </span>
+                {engineMode === 'gaze' && <span>
+                  Real gaze calibration: {backend?.gaze_selection?.calibrated ? 'Ready' : 'Not ready'}
+                  {' · '}Dwell: {backend?.gaze_selection?.phase || 'not connected'}
+                </span>}
 
                 <span>
                   Gesture: {backend?.last_gesture || '—'}
@@ -819,7 +902,7 @@ function App() {
             </p>
 
             <button
-              className="primary-btn"
+              className={`primary-btn ${guidance.next ? 'adaptive-emphasis' : ''}`}
               onClick={continueAfterFeedback}
               disabled={nextPending.current}
             >
@@ -901,7 +984,7 @@ function App() {
       <footer className="footer">
 
         <span>
-          Little Explorers · HCI Phase II
+          Little Explorers · HCI Phase IV
         </span>
 
         <span className="footer-status">
@@ -920,6 +1003,7 @@ function App() {
       )}
 
     </main>
+    </div>
   );
 }
 

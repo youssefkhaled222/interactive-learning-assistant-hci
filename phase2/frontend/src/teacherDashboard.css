@@ -1,0 +1,10 @@
+.teacher-dashboard{background:#fff;color:#20354c;border:1px solid #c4d3e0;border-radius:20px;padding:clamp(16px,3vw,32px);max-width:1080px;margin:auto;line-height:1.5}
+.teacher-dashboard h1{font-size:clamp(1.5rem,3vw,2rem);margin:.25em 0;color:#20354c}
+.teacher-dashboard .teacher-heading,.teacher-dashboard .teacher-controls,.teacher-dashboard .teacher-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.teacher-dashboard fieldset{border:1px solid #b9c8d8;border-radius:12px;padding:16px;margin:16px 0;min-width:0}
+.teacher-dashboard legend{font-weight:700;padding:0 8px}.teacher-dashboard label{display:grid;gap:5px;font-weight:600}
+.teacher-dashboard button,.teacher-entry{border:1px solid #28577e;background:#f1f7fc;color:#20354c;border-radius:9px;padding:10px 15px;min-height:44px;cursor:pointer;font:inherit;font-weight:600}
+.teacher-dashboard button:disabled{opacity:.55;cursor:not-allowed}.teacher-dashboard :focus-visible,.teacher-entry:focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+.teacher-dashboard select,.teacher-dashboard textarea,.teacher-dashboard input[type=number]{font:inherit;background:#fff;color:#20354c;border:1px solid #8fa3b8;border-radius:7px;padding:8px;max-width:100%;min-width:0}
+.teacher-dashboard textarea{min-height:70px;resize:vertical}.teacher-dashboard .teacher-form fieldset{display:grid;gap:12px}.teacher-dashboard .teacher-check{display:flex;align-items:center;gap:10px}.teacher-dashboard .teacher-note{padding:10px;border-left:4px solid #7b94ad;background:#f0f4f8}.teacher-dashboard .teacher-error{color:#922b21;background:#fff1ee;padding:12px;border-radius:8px}
+.teacher-table-wrap{overflow-x:auto}.teacher-dashboard table{border-collapse:collapse;width:100%;text-align:left;font-size:.9rem}.teacher-dashboard th,.teacher-dashboard td{padding:10px;border-bottom:1px solid #dce5ed;vertical-align:top}.teacher-dashboard caption{text-align:left;font-weight:700;padding:8px 0}.teacher-entry{margin-top:12px;display:block}
