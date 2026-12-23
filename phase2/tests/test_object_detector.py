@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from object_detector import (SUPPORTED_OBJECTS, normalize_box, parse_detections,
-                             preview_record, supported_class_indices)
+from object_detector import (SUPPORTED_OBJECTS, normalize_box, open_object_camera,
+                             parse_detections, preview_record, supported_class_indices)
 
 
 def result_with(*items):
@@ -58,6 +58,52 @@ class TestObjectDetector(unittest.TestCase):
         for bad in (0, -1, 1.5):
             with self.assertRaises(ValueError):
                 parse_detections(result, 640, 480, bad)
+
+    def test_open_object_camera_falls_back_from_empty_msmf_to_dshow(self):
+        class FakeFrame:
+            def __init__(self, val):
+                self._val = val
+
+            def mean(self):
+                return self._val
+
+        class FakeCap:
+            def __init__(self, backend):
+                self.backend = backend
+                self.released = False
+
+            def isOpened(self):
+                return True
+
+            def set(self, *_):
+                return True
+
+            def read(self):
+                if self.backend == 1400:  # MSMF fails
+                    return False, None
+                return True, FakeFrame(120.0)
+
+            def release(self):
+                self.released = True
+
+        created = []
+
+        class FakeCV2:
+            CAP_ANY = 0
+            CAP_DSHOW = 700
+            CAP_MSMF = 1400
+            CAP_PROP_FRAME_WIDTH = 3
+            CAP_PROP_FRAME_HEIGHT = 4
+
+            def VideoCapture(self, index, flag):
+                cap = FakeCap(flag)
+                created.append((index, flag, cap))
+                return cap
+
+        cap = open_object_camera(FakeCV2(), 0, backend="auto", warmup_seconds=0.1)
+        self.assertEqual(cap.backend, 700)
+        self.assertTrue(created[0][2].released)
+        self.assertFalse(cap.released)
 
 
 if __name__ == "__main__":

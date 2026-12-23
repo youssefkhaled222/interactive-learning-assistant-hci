@@ -1,0 +1,472 @@
+TAP version 13
+# Subtest: explicit hint emphasis applies during an active question only
+ok 1 - explicit hint emphasis applies during an active question only
+  ---
+  duration_ms: 3.16621
+  type: 'test'
+  ...
+# Subtest: legacy or missing phase4 state stays neutral
+ok 2 - legacy or missing phase4 state stays neutral
+  ---
+  duration_ms: 0.259071
+  type: 'test'
+  ...
+# Subtest: invalid flag types, arrays and raw expression cues never trigger adaptation
+ok 3 - invalid flag types, arrays and raw expression cues never trigger adaptation
+  ---
+  duration_ms: 0.526257
+  type: 'test'
+  ...
+# Subtest: adult opt-in, connection and no socket errors are required
+ok 4 - adult opt-in, connection and no socket errors are required
+  ---
+  duration_ms: 0.304424
+  type: 'test'
+  ...
+# Subtest: snapshot freshness rejects expiry, future or nonfinite times
+ok 5 - snapshot freshness rejects expiry, future or nonfinite times
+  ---
+  duration_ms: 0.194602
+  type: 'test'
+  ...
+# Subtest: simulation is never accepted as live adaptive guidance
+ok 6 - simulation is never accepted as live adaptive guidance
+  ---
+  duration_ms: 0.118483
+  type: 'test'
+  ...
+# Subtest: hint cannot emphasize during blocked, completed or awaiting-next state
+ok 7 - hint cannot emphasize during blocked, completed or awaiting-next state
+  ---
+  duration_ms: 0.833697
+  type: 'test'
+  ...
+# Subtest: no emphasis on setup, calibration, welcome or results
+ok 8 - no emphasis on setup, calibration, welcome or results
+  ---
+  duration_ms: 0.273144
+  type: 'test'
+  ...
+# Subtest: next emphasis requires confirmed correct feedback and an available next action
+ok 9 - next emphasis requires confirmed correct feedback and an available next action
+  ---
+  duration_ms: 0.588636
+  type: 'test'
+  ...
+# Subtest: retry and pending commands cannot highlight Next
+ok 10 - retry and pending commands cannot highlight Next
+  ---
+  duration_ms: 0.469638
+  type: 'test'
+  ...
+# Subtest: guidance does not mutate state or use reason text or question answer
+ok 11 - guidance does not mutate state or use reason text or question answer
+  ---
+  duration_ms: 0.821271
+  type: 'test'
+  ...
+# Subtest: AR maps letterboxed 4:3 frames into wide image containers
+ok 12 - AR maps letterboxed 4:3 frames into wide image containers
+  ---
+  duration_ms: 4.034828
+  type: 'test'
+  ...
+# Subtest: AR maps vertical letterbox and offsets
+ok 13 - AR maps vertical letterbox and offsets
+  ---
+  duration_ms: 1.387977
+  type: 'test'
+  ...
+# Subtest: AR fails closed for unloaded or malformed image geometry
+ok 14 - AR fails closed for unloaded or malformed image geometry
+  ---
+  duration_ms: 1.08486
+  type: 'test'
+  ...
+# Subtest: AR requires fresh receipt and image load; exact TTL expires
+ok 15 - AR requires fresh receipt and image load; exact TTL expires
+  ---
+  duration_ms: 0.469126
+  type: 'test'
+  ...
+# Subtest: AR clears when disconnected, stopped, empty or simulated
+ok 16 - AR clears when disconnected, stopped, empty or simulated
+  ---
+  duration_ms: 0.599249
+  type: 'test'
+  ...
+# Subtest: AR rejects invalid boxes and IDs; caps number and deduplicates
+ok 17 - AR rejects invalid boxes and IDs; caps number and deduplicates
+  ---
+  duration_ms: 1.217908
+  type: 'test'
+  ...
+# Subtest: AR follows moving box with same temporary ID; no question dependency
+ok 18 - AR follows moving box with same temporary ID; no question dependency
+  ---
+  duration_ms: 0.848072
+  type: 'test'
+  ...
+# Subtest: AR mirror mapping and edge clamping
+ok 19 - AR mirror mapping and edge clamping
+  ---
+  duration_ms: 0.42295
+  type: 'test'
+  ...
+# Subtest: AR uses space above or below; does not cover full-frame objects
+ok 20 - AR uses space above or below; does not cover full-frame objects
+  ---
+  duration_ms: 0.320198
+  type: 'test'
+  ...
+# Subtest: AR mesh projects genuine 3D faces with finite points and depth ordering
+ok 21 - AR mesh projects genuine 3D faces with finite points and depth ordering
+  ---
+  duration_ms: 1.403346
+  type: 'test'
+  ...
+# Subtest: fresh active camera frames allow preview
+ok 22 - fresh active camera frames allow preview
+  ---
+  duration_ms: 1.166451
+  type: 'test'
+  ...
+# Subtest: camera has no frames yet: show offline placeholder
+ok 23 - camera has no frames yet: show offline placeholder
+  ---
+  duration_ms: 0.195767
+  type: 'test'
+  ...
+# Subtest: closed or malformed camera status never displays stale frame
+ok 24 - closed or malformed camera status never displays stale frame
+  ---
+  duration_ms: 0.168574
+  type: 'test'
+  ...
+# Subtest: live health with valid serial refreshes snapshot
+ok 25 - live health with valid serial refreshes snapshot
+  ---
+  duration_ms: 1.014564
+  type: 'test'
+  ...
+# Subtest: stale, inactive, invalid sequences never refresh browser preview
+ok 26 - stale, inactive, invalid sequences never refresh browser preview
+  ---
+  duration_ms: 0.182427
+  type: 'test'
+  ...
+# Subtest: stars do not appear earned before answering
+ok 27 - stars do not appear earned before answering
+  ---
+  duration_ms: 1.434533
+  type: 'test'
+  ...
+# Subtest: stars reflect the backend count after one and five questions
+ok 28 - stars reflect the backend count after one and five questions
+  ---
+  duration_ms: 0.311474
+  type: 'test'
+  ...
+# Subtest: stars clamp malformed or missing counts safely
+ok 29 - stars clamp malformed or missing counts safely
+  ---
+  duration_ms: 2.897713
+  type: 'test'
+  ...
+# Subtest: opening game with a completed session sends the user to results
+ok 30 - opening game with a completed session sends the user to results
+  ---
+  duration_ms: 0.287512
+  type: 'test'
+  ...
+# Subtest: Next Object is chosen only when backend is awaiting it
+ok 31 - Next Object is chosen only when backend is awaiting it
+  ---
+  duration_ms: 0.269856
+  type: 'test'
+  ...
+# Subtest: live progress update is tied to backend counters, not local mouse preview
+ok 32 - live progress update is tied to backend counters, not local mouse preview
+  ---
+  duration_ms: 0.514201
+  type: 'test'
+  ...
+# Subtest: correct answer is detected even when question_index stays put awaiting Next Object
+ok 33 - correct answer is detected even when question_index stays put awaiting Next Object
+  ---
+  duration_ms: 1.762746
+  type: 'test'
+  ...
+# Subtest: incorrect attempt opens retry feedback
+ok 34 - incorrect attempt opens retry feedback
+  ---
+  duration_ms: 3.095199
+  type: 'test'
+  ...
+# Subtest: clicking Next does not show duplicate correct feedback
+ok 35 - clicking Next does not show duplicate correct feedback
+  ---
+  duration_ms: 0.310609
+  type: 'test'
+  ...
+# Subtest: switching Bluetooth profile never invents correct feedback
+ok 36 - switching Bluetooth profile never invents correct feedback
+  ---
+  duration_ms: 0.494177
+  type: 'test'
+  ...
+# Subtest: legacy auto advance still emits correct feedback
+ok 37 - legacy auto advance still emits correct feedback
+  ---
+  duration_ms: 0.211176
+  type: 'test'
+  ...
+# Subtest: Next Object sends the command only when backend awaits it
+ok 38 - Next Object sends the command only when backend awaits it
+  ---
+  duration_ms: 0.5658
+  type: 'test'
+  ...
+# Subtest: detected object list is hidden when detector is stopped
+ok 39 - detected object list is hidden when detector is stopped
+  ---
+  duration_ms: 2.232552
+  type: 'test'
+  ...
+# Subtest: only recognized object metadata with IDs is shown
+ok 40 - only recognized object metadata with IDs is shown
+  ---
+  duration_ms: 0.561048
+  type: 'test'
+  ...
+# Subtest: nine distinct targets end with held-out center
+ok 41 - nine distinct targets end with held-out center
+  ---
+  duration_ms: 2.094675
+  type: 'test'
+  ...
+# Subtest: actual painted image rectangle accounts for letterboxing
+ok 42 - actual painted image rectangle accounts for letterboxing
+  ---
+  duration_ms: 0.519745
+  type: 'test'
+  ...
+# Subtest: missing or out-of-viewport preview cannot provide gaze mapping
+ok 43 - missing or out-of-viewport preview cannot provide gaze mapping
+  ---
+  duration_ms: 0.14904
+  type: 'test'
+  ...
+# Subtest: initial snapshot is ignored even if fresh; first later intent works
+ok 44 - initial snapshot is ignored even if fresh; first later intent works
+  ---
+  duration_ms: 6.27301
+  type: 'test'
+  ...
+# Subtest: empty initial snapshot permits later first intent
+ok 45 - empty initial snapshot permits later first intent
+  ---
+  duration_ms: 0.284135
+  type: 'test'
+  ...
+# Subtest: same ID, older IDs, and repeats after null state are rejected
+ok 46 - same ID, older IDs, and repeats after null state are rejected
+  ---
+  duration_ms: 0.224068
+  type: 'test'
+  ...
+# Subtest: reconnect ignores initial snapshot and earlier time/ID even after empty snapshot
+ok 47 - reconnect ignores initial snapshot and earlier time/ID even after empty snapshot
+  ---
+  duration_ms: 0.384964
+  type: 'test'
+  ...
+# Subtest: broker restart can use smaller IDs with newer timestamps
+ok 48 - broker restart can use smaller IDs with newer timestamps
+  ---
+  duration_ms: 0.331042
+  type: 'test'
+  ...
+# Subtest: malformed, future, unsupported, and exactly expired events fail closed
+ok 49 - malformed, future, unsupported, and exactly expired events fail closed
+  ---
+  duration_ms: 0.226051
+  type: 'test'
+  ...
+# Subtest: expired event ID is consumed and cannot be replayed with a new time
+ok 50 - expired event ID is consumed and cannot be replayed with a new time
+  ---
+  duration_ms: 0.560011
+  type: 'test'
+  ...
+# Subtest: demo and simulator states cannot produce menu actions
+ok 51 - demo and simulator states cannot produce menu actions
+  ---
+  duration_ms: 0.248929
+  type: 'test'
+  ...
+# Subtest: opt-in, connection, backend state and socket success are mandatory
+ok 52 - opt-in, connection, backend state and socket success are mandatory
+  ---
+  duration_ms: 5.225712
+  type: 'test'
+  ...
+# Subtest: welcome supports independent avatar/theme cycling and optional skip
+ok 53 - welcome supports independent avatar/theme cycling and optional skip
+  ---
+  duration_ms: 0.702918
+  type: 'test'
+  ...
+# Subtest: mode choices and hand tutorial use explicit route whitelist
+ok 54 - mode choices and hand tutorial use explicit route whitelist
+  ---
+  duration_ms: 0.309015
+  type: 'test'
+  ...
+# Subtest: camera route requires matching selected mode and gaze calibration
+ok 55 - camera route requires matching selected mode and gaze calibration
+  ---
+  duration_ms: 0.225662
+  type: 'test'
+  ...
+# Subtest: eye calibration and gameplay cannot be bypassed by any menu event
+ok 56 - eye calibration and gameplay cannot be bypassed by any menu event
+  ---
+  duration_ms: 0.301194
+  type: 'test'
+  ...
+# Subtest: feedback next is permitted only with correct authoritative state
+ok 57 - feedback next is permitted only with correct authoritative state
+  ---
+  duration_ms: 0.127397
+  type: 'test'
+  ...
+# Subtest: restart and back are limited to completed sessions; no pretend pause
+ok 58 - restart and back are limited to completed sessions; no pretend pause
+  ---
+  duration_ms: 0.255302
+  type: 'test'
+  ...
+# Subtest: all nine independent avatar/theme combinations are valid
+ok 59 - all nine independent avatar/theme combinations are valid
+  ---
+  duration_ms: 5.788927
+  type: 'test'
+  ...
+# Subtest: missing, malformed or unsupported values default independently
+ok 60 - missing, malformed or unsupported values default independently
+  ---
+  duration_ms: 0.27699
+  type: 'test'
+  ...
+# Subtest: only appearance keys persist; identity and score are discarded
+ok 61 - only appearance keys persist; identity and score are discarded
+  ---
+  duration_ms: 0.585079
+  type: 'test'
+  ...
+# Subtest: saved values survive a new read and skipping avatar preserves theme
+ok 62 - saved values survive a new read and skipping avatar preserves theme
+  ---
+  duration_ms: 0.201844
+  type: 'test'
+  ...
+# Subtest: missing or invalid JSON cannot prevent startup
+ok 63 - missing or invalid JSON cannot prevent startup
+  ---
+  duration_ms: 0.278093
+  type: 'test'
+  ...
+# Subtest: blocked or unavailable storage does not throw
+ok 64 - blocked or unavailable storage does not throw
+  ---
+  duration_ms: 0.204512
+  type: 'test'
+  ...
+# Subtest: reset restores skip/sky and persists the default
+ok 65 - reset restores skip/sky and persists the default
+  ---
+  duration_ms: 0.107272
+  type: 'test'
+  ...
+# Subtest: appearance changes do not modify authoritative game data or helpers
+ok 66 - appearance changes do not modify authoritative game data or helpers
+  ---
+  duration_ms: 0.435835
+  type: 'test'
+  ...
+# Subtest: new draft is inactive and ordered after existing rows
+ok 67 - new draft is inactive and ordered after existing rows
+  ---
+  duration_ms: 3.472022
+  type: 'test'
+  ...
+# Subtest: payload contains only allowed fields and trims text
+ok 68 - payload contains only allowed fields and trims text
+  ---
+  duration_ms: 0.555689
+  type: 'test'
+  ...
+# Subtest: invalid pack, empty text, choices and status fail closed
+ok 69 - invalid pack, empty text, choices and status fail closed
+  ---
+  duration_ms: 0.516794
+  type: 'test'
+  ...
+# Subtest: list accepts documented provisional array and questions envelope
+ok 70 - list accepts documented provisional array and questions envelope
+  ---
+  duration_ms: 3.499432
+  type: 'test'
+  ...
+# Subtest: malformed, wrong pack, duplicate and unsafe IDs rejected
+ok 71 - malformed, wrong pack, duplicate and unsafe IDs rejected
+  ---
+  duration_ms: 0.226932
+  type: 'test'
+  ...
+# Subtest: list calls loopback endpoint with correct query and no credentials
+ok 72 - list calls loopback endpoint with correct query and no credentials
+  ---
+  duration_ms: 0.868977
+  type: 'test'
+  ...
+# Subtest: create uses POST and does not invent saved data
+ok 73 - create uses POST and does not invent saved data
+  ---
+  duration_ms: 0.461877
+  type: 'test'
+  ...
+# Subtest: patch and delete use only safe IDs and approved methods
+ok 74 - patch and delete use only safe IDs and approved methods
+  ---
+  duration_ms: 0.722244
+  type: 'test'
+  ...
+# Subtest: rejected mutation exposes server error and never retries
+ok 75 - rejected mutation exposes server error and never retries
+  ---
+  duration_ms: 1.394281
+  type: 'test'
+  ...
+# Subtest: offline and uncertain mutation fail without synthetic data
+ok 76 - offline and uncertain mutation fail without synthetic data
+  ---
+  duration_ms: 1.32147
+  type: 'test'
+  ...
+# Subtest: malformed JSON and access refusal handled
+ok 77 - malformed JSON and access refusal handled
+  ---
+  duration_ms: 0.55317
+  type: 'test'
+  ...
+1..77
+# tests 77
+# suites 0
+# pass 77
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 472.962939

@@ -6,6 +6,11 @@ import './personalization.css';
 import PersonalizationPanel, { AvatarArt } from './PersonalizationPanel.jsx';
 import NavigationPanel from './NavigationPanel.jsx';
 import AdaptiveGuidancePanel from './AdaptiveGuidancePanel.jsx';
+import FaceStatusPanel from './FaceStatusPanel.jsx';
+import FaceCheckScreen from './FaceCheckScreen.jsx';
+import ChildPerkBanner from './ChildPerkBanner.jsx';
+import { getFaceStatus, sendFaceCommand } from './faceClient.js';
+import { getOrAssignPerkForChild, pickRandomPerk, playGentlePerkChime } from './childPerks.js';
 import TeacherDashboard from './TeacherDashboard.jsx';
 import { adaptationForScreen, ADAPTATION_SNAPSHOT_TTL_MS } from './adaptation.js';
 import { createNavigationGate, navigationRoute } from './navigation.js';
@@ -23,6 +28,7 @@ const icons = {
 
 const screenNames = {
   welcome: 'Welcome',
+  facecheck: 'Face Recognition',
   teacher: 'Teacher content',
   mode: 'Choose a Mode',
   hand: 'Hand Gesture Tutorial',
@@ -159,6 +165,12 @@ function App() {
   const [navigationEnabled, setNavigationEnabled] = useState(false);
   const [adaptiveEnabled, setAdaptiveEnabled] = useState(false);
   const [expiredSnapshot, setExpiredSnapshot] = useState(null);
+  const [faceCheckStarted, setFaceCheckStarted] = useState(false);
+  const [activePerk, setActivePerk] = useState(null);
+  const [perkSoundMuted, setPerkSoundMuted] = useState(false);
+  const [faceServiceState, setFaceServiceState] = useState(null);
+  const [personSwitchNotice, setPersonSwitchNotice] = useState('');
+  const switchingPersonRef = useRef(false);
 
   useEffect(() => {
     if (!adaptiveEnabled || !connected || !arSnapshot) return;
@@ -176,6 +188,64 @@ function App() {
     // Never strand the Next Object button after a rejected command or disconnect.
     if (!connected || socketError) nextPending.current = false;
   }, [connected, socketError]);
+
+  useEffect(() => {
+    const uid = backend?.phase4?.identity_source === 'face'
+      && typeof backend?.user_id === 'string'
+      && backend.user_id.trim()
+      && backend.user_id !== 'guest'
+      ? backend.user_id.trim()
+      : null;
+    if (uid) {
+      setActivePerk(getOrAssignPerkForChild(uid).perk);
+    } else if (faceCheckStarted) {
+      setActivePerk(prev => prev || pickRandomPerk());
+    } else {
+      setActivePerk(null);
+    }
+  }, [faceCheckStarted, backend?.user_id, backend?.phase4?.identity_source]);
+
+  // Monitor MediaPipe face service on Welcome (live preview + reco/unreco) and
+  // inside active screens (return to Home for fresh recognition if another person appears).
+  useEffect(() => {
+    if (screen === 'teacher' || screen === 'facecheck') return;
+    let active = true;
+    const isActiveFlow = screen !== 'welcome';
+    const poll = async () => {
+      try {
+        const res = await getFaceStatus();
+        if (!active) return;
+        setFaceServiceState({ online: true, ...res });
+        if (isActiveFlow && res.session_locked && res.person_changed && !switchingPersonRef.current) {
+          switchingPersonRef.current = true;
+          try {
+            await sendFaceCommand('/recheck', { clear_samples: true });
+          } catch {
+            // Proceed returning home even if recheck failed.
+          }
+          if (connected) {
+            sendCommand('game.restart', {});
+          }
+          setScreen('welcome');
+          setFaceCheckStarted(false);
+          setActivePerk(null);
+          setLocalSelection('');
+          setFeedbackType('');
+          nextPending.current = false;
+          setPersonSwitchNotice('Different face detected — returned to Home so the new person can be recognized.');
+          switchingPersonRef.current = false;
+        }
+      } catch {
+        if (active) setFaceServiceState({ online: false });
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 400);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [screen, connected]);
 
   // ------------------------------------------------
   // Monitor validated backend state; never infer success from a local click.
@@ -199,6 +269,9 @@ function App() {
       setFeedbackType(feedback);
       setLocalSelection('');
       setScreen('feedback');
+      if (feedback === 'correct' && activePerk?.effectKind === 'melody_chime' && !perkSoundMuted) {
+        playGentlePerkChime();
+      }
       return;
     }
     // Recover from reconnecting directly to an already completed session.
@@ -304,8 +377,25 @@ function App() {
     setLocalSelection(choice);
   }
 
+  function beginStartLearning() {
+    setPersonSwitchNotice('');
+    setFaceCheckStarted(true);
+    setActivePerk(pickRandomPerk());
+    setScreen(backend?.completed ? 'results' : 'facecheck');
+  }
+
+  function enterModesFromFaceCheck(checkedUid = null) {
+    const uid = checkedUid
+      || (backend?.phase4?.identity_source === 'face' ? backend?.user_id : null);
+    sendFaceCommand('/session-lock', { user_id: uid || null }).catch(() => {});
+    setScreen('mode');
+  }
+
   function home() {
+    sendFaceCommand('/session-unlock', {}).catch(() => {});
     setScreen('welcome');
+    setFaceCheckStarted(false);
+    setActivePerk(null);
     setLocalSelection('');
     setFeedbackType('');
     nextPending.current = false;
@@ -326,7 +416,7 @@ function App() {
     });
     if (!route) return;
     switch (route) {
-      case 'start': setScreen(backend?.completed ? 'results' : 'mode'); break;
+      case 'start': beginStartLearning(); break;
       case 'cycle-avatar': setPreferences(p => ({...p, avatar: AVATARS[(AVATARS.indexOf(p.avatar)+1)%AVATARS.length]})); break;
       case 'cycle-theme': setPreferences(p => ({...p, theme: THEMES[(THEMES.indexOf(p.theme)+1)%THEMES.length]})); break;
       case 'skip-avatar': setPreferences(p => ({...p, avatar:'skip'})); break;
@@ -386,9 +476,28 @@ function App() {
 
       {screen !== 'teacher' && <AdaptiveGuidancePanel enabled={adaptiveEnabled} onToggle={() => setAdaptiveEnabled(v => !v)} />}
 
+      {screen !== 'teacher' && (
+        <FaceStatusPanel
+          backend={backend}
+          connected={connected}
+          adaptiveEnabled={adaptiveEnabled}
+          guidance={guidance}
+          faceCheckStarted={faceCheckStarted}
+          activePerk={activePerk}
+          showLivePreview={screen === 'welcome'}
+          faceService={screen === 'facecheck' ? null : faceServiceState}
+        />
+      )}
+
+      {personSwitchNotice && screen === 'welcome' && (
+        <p className="warning-note" role="status">
+          {personSwitchNotice}
+        </p>
+      )}
+
       <div className="page-content">
 
-        {screen === 'teacher' && <TeacherDashboard onClose={home} />}
+        {screen === 'teacher' && <TeacherDashboard onClose={home} backend={backend} />}
 
         {/* Welcome Screen */}
 
@@ -418,7 +527,7 @@ function App() {
 
               <button
                 className="primary-btn"
-                onClick={() => setScreen(backend?.completed ? 'results' : 'mode')}
+                onClick={beginStartLearning}
               >
                 {backend?.completed ? 'View Results' : 'Start Learning'} <span>→</span>
               </button>
@@ -447,6 +556,21 @@ function App() {
             </div>
 
           </section>
+        )}
+
+        {/* Face Recognition Check */}
+
+        {screen === 'facecheck' && (
+          <FaceCheckScreen
+            backend={backend}
+            connected={connected}
+            adaptiveEnabled={adaptiveEnabled}
+            guidance={guidance}
+            activePerk={activePerk}
+            onLearnerEnrolled={(uid) => setActivePerk(getOrAssignPerkForChild(uid).perk)}
+            onContinue={enterModesFromFaceCheck}
+            onBack={home}
+          />
         )}
 
         {/* Mode Selection */}
@@ -702,6 +826,18 @@ function App() {
                 }} />
               </div>
 
+              {faceCheckStarted && activePerk && (
+                <ChildPerkBanner
+                  perk={activePerk}
+                  questionDone={questionDone}
+                  total={total || 5}
+                  firstTryCorrect={backend?.first_try_correct || 0}
+                  compact
+                  soundMuted={perkSoundMuted}
+                  onToggleSound={() => setPerkSoundMuted(v => !v)}
+                />
+              )}
+
               <h1>
                 {question?.prompt ||
                   'Waiting for the backend question…'}
@@ -901,6 +1037,18 @@ function App() {
               Backend status: {status}
             </p>
 
+            {faceCheckStarted && activePerk && (
+              <ChildPerkBanner
+                perk={activePerk}
+                questionDone={questionDone}
+                total={total || 5}
+                firstTryCorrect={backend?.first_try_correct || 0}
+                compact
+                soundMuted={perkSoundMuted}
+                onToggleSound={() => setPerkSoundMuted(v => !v)}
+              />
+            )}
+
             <button
               className={`primary-btn ${guidance.next ? 'adaptive-emphasis' : ''}`}
               onClick={continueAfterFeedback}
@@ -955,6 +1103,18 @@ function App() {
             <p>
               Wrong attempts: {backend?.wrong_attempts || 0}
             </p>
+
+            {faceCheckStarted && activePerk && (
+              <ChildPerkBanner
+                perk={activePerk}
+                questionDone={questionDone}
+                total={total || 5}
+                firstTryCorrect={backend?.first_try_correct || 0}
+                compact
+                soundMuted={perkSoundMuted}
+                onToggleSound={() => setPerkSoundMuted(v => !v)}
+              />
+            )}
 
             <div className="button-row centered">
 

@@ -26,6 +26,7 @@ SCHEMAS = {
     "game.restart": (set(), set()),
     "objects.detected": ({"active", "detections"}, set()),
     "gaze.point": ({"x", "y", "calibrated", "frame_sequence"}, set()),  # HCI_GAZE_V6
+    "gaze.screen_point": ({"x", "y", "calibrated", "frame_sequence"}, set()),  # PHASE4_SCREEN_GAZE
     "hand.pointer": ({"x", "y", "pinching", "frame_sequence"}, set()),  # HCI_REAL_PINCH_V4
     "face.identified": ({"user_id", "frame_sequence"}, set()),
     "expression.observed": ({"cue", "score", "frame_sequence"}, set()),
@@ -78,7 +79,7 @@ def validate_sensor_event(event):
             score = result["score"]
             if type(score) not in (int, float) or not math.isfinite(score):
                 raise InvalidSensorEvent("score must be a finite number")
-    elif kind == 'gaze.point':
+    elif kind in ('gaze.point', 'gaze.screen_point'):
         if type(result['calibrated']) is not bool:
             raise InvalidSensorEvent('calibrated must be boolean')
         seq = result['frame_sequence']
@@ -156,8 +157,8 @@ def validate_sensor_event(event):
         if type(seq) is not int or seq < 1:
             raise InvalidSensorEvent("expression frame_sequence must be a positive integer")
         cue = result["cue"]
-        if cue not in ("smile", "frown", "neutral", "unknown"):
-            raise InvalidSensorEvent("expression cue must be smile, frown, neutral or unknown")
+        if cue not in ("smile", "sad", "cry", "frown", "surprised", "neutral", "unknown"):
+            raise InvalidSensorEvent("expression cue must be smile, sad, cry, frown, surprised, neutral or unknown")
         score = result["score"]
         if cue == "unknown":
             if score is not None:

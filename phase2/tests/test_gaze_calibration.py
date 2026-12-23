@@ -23,13 +23,24 @@ class CalibrationTests(unittest.TestCase):
 
     def test_cannot_calibrate_without_real_iris_variation(self):
         model=GazeCalibrator()
-        for i,(x,y) in enumerate(P):
-            for n in range(10):model.track(np.array([1,.5,.5,.5,.5]),i*3+n*.05)
-            if i < 8:model.capture(index=i,x=x,y=y,width=1200,height=800,now=i*3+.5)
-            else:
-                with self.assertRaises(ValueError):
-                    model.capture(index=i,x=x,y=y,width=1200,height=800,now=i*3+.5)
+        for n in range(10):model.track(np.array([1,.5,.5,.5,.5]),n*.05)
+        model.capture(index=0,x=P[0][0],y=P[0][1],width=1200,height=800,now=.5)
+        for n in range(10):model.track(np.array([1,.5,.5,.5,.5]),3+n*.05)
+        with self.assertRaises(ValueError):
+            model.capture(index=1,x=P[1][0],y=P[1][1],width=1200,height=800,now=3.5)
         self.assertFalse(model.calibrated)
+
+    def test_preview_model_ready_after_four_distinct_corners(self):
+        model=GazeCalibrator()
+        for i in range(4):
+            x,y=P[i]
+            feature=np.array([1.0,0.2+0.6*x,0.2+0.6*y,0.49,0.52])
+            for n in range(10):model.track(feature,now=i*3+n*.05)
+            model.capture(index=i,x=x,y=y,width=1200,height=800,now=i*3+.5)
+        self.assertTrue(model.preview_ready)
+        pt=model.preview_predict(np.array([1.0,0.2+0.6*.5,0.2+0.6*.5,0.49,0.52]))
+        self.assertIsNotNone(pt)
+        self.assertTrue(0.0 <= pt[0] <= 1.0 and 0.0 <= pt[1] <= 1.0)
 
     def test_short_or_wrong_index_rejected(self):
         model=GazeCalibrator()

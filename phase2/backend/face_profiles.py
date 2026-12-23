@@ -27,8 +27,8 @@ MIN_ENROLL_SAMPLES = 5
 MAX_ENROLL_SAMPLES = 30
 MIN_INTEROCULAR_DIST = 0.03
 MAX_INTRA_SAMPLE_SPREAD = 0.25
-DEFAULT_MIN_SIMILARITY = 0.88
-DEFAULT_MIN_MARGIN = 0.03
+DEFAULT_MIN_SIMILARITY = 0.945
+DEFAULT_MIN_MARGIN = 0.025
 
 # Rigid / structural MediaPipe Face Mesh landmark indices (468+ points).
 _STRUCTURAL_INDICES = (
@@ -296,6 +296,51 @@ class FaceProfileStore:
     def level_for(self, user_id):
         rec = self._profiles.get(user_id)
         return rec["level"] if rec is not None else None
+
+    def closest_profile(self, embedding, *, min_similarity=DEFAULT_MIN_SIMILARITY):
+        """Return `(user_id, similarity)` for the closest enrolled profile >= threshold, or `(None, best_sim)`."""
+        if not self._profiles or embedding is None:
+            return None, None
+        try:
+            vec = _normalize_vector(embedding)
+        except ValueError:
+            return None, None
+        best_uid = None
+        best_sim = None
+        for uid, rec in self._profiles.items():
+            if rec["embedding"].shape != vec.shape:
+                continue
+            sim = _vector_similarity(vec, rec["embedding"])
+            if best_sim is None or sim > best_sim:
+                best_sim = sim
+                best_uid = uid
+        if best_uid is not None and best_sim >= min_similarity:
+            return best_uid, round(best_sim, 4)
+        return None, (round(best_sim, 4) if best_sim is not None else None)
+
+    def dedupe_profiles(self, *, min_similarity=0.94):
+        """Remove duplicate profiles of the same face, keeping the earliest enrolled ID in each cluster."""
+        ordered = sorted(
+            self._profiles.items(),
+            key=lambda kv: (kv[1].get("enrolled_at", ""), kv[0]),
+        )
+        kept = {}
+        removed = []
+        for uid, rec in ordered:
+            dup_of = None
+            for kept_uid, kept_rec in kept.items():
+                if kept_rec["embedding"].shape == rec["embedding"].shape:
+                    if _vector_similarity(rec["embedding"], kept_rec["embedding"]) >= min_similarity:
+                        dup_of = kept_uid
+                        break
+            if dup_of is not None:
+                removed.append({"removed": uid, "kept": dup_of})
+            else:
+                kept[uid] = rec
+        if removed:
+            self._profiles = kept
+            self.save()
+        return {"kept": sorted(kept.keys()), "removed": removed}
 
     def identify(self, embedding, *, min_similarity=DEFAULT_MIN_SIMILARITY, min_margin=DEFAULT_MIN_MARGIN):
         """Match an observed face vector against enrolled profiles; return None -> Guest on uncertainty."""

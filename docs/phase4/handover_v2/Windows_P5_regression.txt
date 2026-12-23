@@ -1,0 +1,108 @@
+Excerpt from Youssef’s supplied 15 Dec 2026 Windows log; pre-merge.
+
+Ran 198 tests in 9.858s
+
+OK
+Running all React unit tests...
+
+> hci-phase2-integration-ui@0.1.0 test
+> node --test
+
+✔ explicit hint emphasis applies during an active question only (2.5456ms)
+✔ legacy or missing phase4 state stays neutral (0.2526ms)
+✔ invalid flag types, arrays and raw expression cues never trigger adaptation (0.6109ms)
+✔ adult opt-in, connection and no socket errors are required (0.4317ms)
+✔ snapshot freshness rejects expiry, future or nonfinite times (0.3315ms)
+✔ simulation is never accepted as live adaptive guidance (0.3829ms)
+✔ hint cannot emphasize during blocked, completed or awaiting-next state (0.4722ms)
+✔ no emphasis on setup, calibration, welcome or results (0.2639ms)
+✔ next emphasis requires confirmed correct feedback and an available next action (0.6013ms)
+✔ retry and pending commands cannot highlight Next (4.6181ms)
+✔ guidance does not mutate state or use reason text or question answer (0.8265ms)
+✔ AR maps letterboxed 4:3 frames into wide image containers (4.1964ms)
+✔ AR maps vertical letterbox and offsets (1.1709ms)
+✔ AR fails closed for unloaded or malformed image geometry (0.2188ms)
+✔ AR requires fresh receipt and image load; exact TTL expires (0.4632ms)
+✔ AR clears when disconnected, stopped, empty or simulated (0.3543ms)
+✔ AR rejects invalid boxes and IDs; caps number and deduplicates (0.5063ms)
+✔ AR follows moving box with same temporary ID; no question dependency (0.5528ms)
+✔ AR mirror mapping and edge clamping (0.31ms)
+✔ AR uses space above or below; does not cover full-frame objects (0.5244ms)
+✔ AR mesh projects genuine 3D faces with finite points and depth ordering (0.9961ms)
+✔ fresh active camera frames allow preview (1.5957ms)
+✔ camera has no frames yet: show offline placeholder (0.669ms)
+✔ closed or malformed camera status never displays stale frame (0.2634ms)
+✔ live health with valid serial refreshes snapshot (1.6275ms)
+✔ stale, inactive, invalid sequences never refresh browser preview (0.5609ms)
+✔ stars do not appear earned before answering (2.6994ms)
+✔ stars reflect the backend count after one and five questions (0.3509ms)
+✔ stars clamp malformed or missing counts safely (1.6787ms)
+✔ opening game with a completed session sends the user to results (0.3842ms)
+✔ Next Object is chosen only when backend is awaiting it (0.401ms)
+✔ live progress update is tied to backend counters, not local mouse preview (0.2955ms)
+✔ correct answer is detected even when question_index stays put awaiting Next Object (2.5576ms)
+✔ incorrect attempt opens retry feedback (0.3977ms)
+✔ clicking Next does not show duplicate correct feedback (0.3041ms)
+✔ switching Bluetooth profile never invents correct feedback (0.2298ms)
+✔ legacy auto advance still emits correct feedback (0.3286ms)
+✔ Next Object sends the command only when backend awaits it (0.5629ms)
+✔ detected object list is hidden when detector is stopped (1.6662ms)
+✔ only recognized object metadata with IDs is shown (0.6064ms)
+✔ nine distinct targets end with held-out center (2.406ms)
+✔ actual painted image rectangle accounts for letterboxing (0.4836ms)
+✔ missing or out-of-viewport preview cannot provide gaze mapping (0.2158ms)
+✔ initial snapshot is ignored even if fresh; first later intent works (3.9396ms)
+✔ empty initial snapshot permits later first intent (0.2947ms)
+✔ same ID, older IDs, and repeats after null state are rejected (0.2138ms)
+✔ reconnect ignores initial snapshot and earlier time/ID even after empty snapshot (0.3015ms)
+✔ broker restart can use smaller IDs with newer timestamps (0.2708ms)
+✔ malformed, future, unsupported, and exactly expired events fail closed (0.3153ms)
+✔ expired event ID is consumed and cannot be replayed with a new time (0.242ms)
+✔ demo and simulator states cannot produce menu actions (0.1898ms)
+✔ opt-in, connection, backend state and socket success are mandatory (0.5761ms)
+✔ welcome supports independent avatar/theme cycling and optional skip (0.5572ms)
+✔ mode choices and hand tutorial use explicit route whitelist (0.2439ms)
+✔ camera route requires matching selected mode and gaze calibration (0.1726ms)
+✔ eye calibration and gameplay cannot be bypassed by any menu event (0.203ms)
+✔ feedback next is permitted only with correct authoritative state (0.1955ms)
+✔ restart and back are limited to completed sessions; no pretend pause (0.2415ms)
+✔ all nine independent avatar/theme combinations are valid (2.8624ms)
+✔ missing, malformed or unsupported values default independently (0.3143ms)
+✔ only appearance keys persist; identity and score are discarded (0.3892ms)
+✔ saved values survive a new read and skipping avatar preserves theme (0.2544ms)
+✔ missing or invalid JSON cannot prevent startup (0.3383ms)
+✔ blocked or unavailable storage does not throw (0.2077ms)
+✔ reset restores skip/sky and persists the default (0.2183ms)
+✔ appearance changes do not modify authoritative game data or helpers (0.3086ms)
+✔ new draft is inactive and ordered after existing rows (3.3027ms)
+✔ payload contains only allowed fields and trims text (0.4605ms)
+✔ invalid pack, empty text, choices and status fail closed (0.4079ms)
+✔ list accepts documented provisional array and questions envelope (1.1399ms)
+✔ malformed, wrong pack, duplicate and unsafe IDs rejected (0.2814ms)
+✔ list calls loopback endpoint with correct query and no credentials (0.7702ms)
+✔ create uses POST and does not invent saved data (0.4953ms)
+✔ patch and delete use only safe IDs and approved methods (0.729ms)
+✔ rejected mutation exposes server error and never retries (6.9717ms)
+✔ offline and uncertain mutation fail without synthetic data (1.7128ms)
+✔ malformed JSON and access refusal handled (0.7547ms)
+ℹ tests 77
+ℹ suites 0
+ℹ pass 77
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 273.9032
+Building React for production...
+
+> hci-phase2-integration-ui@0.1.0 build
+> vite build
+
+vite v7.3.7 building client environment for production...
+✓ 45 modules transformed.
+dist/index.html                   0.37 kB │ gzip:  0.28 kB
+dist/assets/index-DLjqMQr2.css   24.00 kB │ gzip:  6.03 kB
+dist/assets/index-Eht3jIn9.js   266.63 kB │ gzip: 83.26 kB
+✓ built in 1.04s
+PASS: automated software tests and frontend build.
+(.venv) PS C:\Users\youss\Projects\interactive-learning-assistant-hci\phase2> 

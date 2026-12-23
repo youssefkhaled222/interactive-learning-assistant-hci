@@ -5,6 +5,7 @@ if not exist "models\face_landmarker.task" (
     exit /b 2
 )
 call "%~dp0Run-HCI.cmd"
-start "HCI Gaze - second webcam" powershell.exe -NoExit -ExecutionPolicy Bypass -File "%~dp0launchers\gaze.ps1"
-echo The FIFTH gaze terminal tracks your face using camera 1. YOLO keeps camera 0.
-echo Calibrate in the Eye Tracking mode at http://127.0.0.1:5173
+start "HCI Face + Gaze (second camera)" powershell.exe -NoExit -ExecutionPolicy Bypass -File "%~dp0launchers\face-gaze.ps1"
+echo The FIFTH terminal runs shared Face Recognition + Expressions + Gaze on HCI_GAZE_CAMERA (default 1).
+echo YOLO keeps HCI_YOLO_CAMERA (default 0). Run ".\run cameras" first if unsure which index is Camo Studio.
+echo Open http://127.0.0.1:5173

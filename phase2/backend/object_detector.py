@@ -97,6 +97,67 @@ def draw_detections(frame, detections, cv2):
     return frame
 
 
+def open_object_camera(cv2, camera_index, backend="auto", warmup_seconds=3.0):
+    """Open the object-facing camera with MSMF/DSHOW fallback (Camo Studio ready)."""
+    import sys
+
+    if sys.platform != "win32":
+        candidates = [("ANY", cv2.CAP_ANY)]
+    elif backend == "msmf":
+        candidates = [("MSMF", cv2.CAP_MSMF)]
+    elif backend == "dshow":
+        candidates = [("DSHOW", cv2.CAP_DSHOW)]
+    else:
+        candidates = [("MSMF", cv2.CAP_MSMF), ("DSHOW", cv2.CAP_DSHOW)]
+
+    fallback = None
+    last_error = None
+    for name, flag in candidates:
+        cap = cv2.VideoCapture(camera_index, flag)
+        if not cap.isOpened():
+            cap.release()
+            last_error = f"{name} could not open camera {camera_index}"
+            continue
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        got_frame = False
+        bright = False
+        deadline = time.monotonic() + warmup_seconds
+        while time.monotonic() < deadline:
+            ok, frame = cap.read()
+            if ok and frame is not None:
+                got_frame = True
+                if float(frame.mean()) > 2.0:
+                    bright = True
+                    break
+            time.sleep(0.05)
+        if bright:
+            print(f"Opened object camera {camera_index} via {name}.", flush=True)
+            if fallback is not None:
+                fallback[0].release()
+            return cap
+        if got_frame and fallback is None:
+            fallback = (cap, name)
+            last_error = f"{name} opened camera {camera_index} but frames look black"
+            continue
+        cap.release()
+        last_error = f"{name} opened camera {camera_index} but returned no frames"
+
+    if fallback is not None:
+        cap, name = fallback
+        print(
+            f"WARNING: Object camera {camera_index} ({name}) returned very dark/black frames. "
+            "Check camera cover, lighting, or Camo Studio connection.",
+            flush=True,
+        )
+        return cap
+
+    raise SystemExit(
+        f"Cannot open webcam index {camera_index} ({last_error}). "
+        "Close other apps using the camera or run `.\\run cameras` to verify camera indices."
+    )
+
+
 def run(args):
     # Deferred imports make all geometry/protocol tests work without GPU, torch,
     # model weights, or an available webcam.
@@ -124,11 +185,7 @@ def run(args):
             print(f"Annotated image saved: {dest}", flush=True)
         return
 
-    capture = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
-    if not capture.isOpened():
-        raise SystemExit(f"Cannot open webcam index {args.camera}. Close Camera/MediaPipe first.")
-    capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    capture = open_object_camera(cv2, args.camera, backend=getattr(args, "backend", "auto"))
     preview_server = None
     if args.stream:
         from camera_preview import start_preview
@@ -216,6 +273,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--backend", choices=("auto", "msmf", "dshow"), default="auto",
+                        help="Windows camera backend (auto tries MSMF first for Camo Studio, then DSHOW)")
     parser.add_argument("--image", type=Path, help="Optional still-photo mode instead of webcam")
     parser.add_argument("--model", default="yolo11n.pt", help="Pretrained checkpoint; downloaded first time if absent")
     parser.add_argument("--min-confidence", type=float, default=.35)

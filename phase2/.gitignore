@@ -15,3 +15,6 @@ recordings/
 
 # Keep model checkpoints out of Git history
 *.pt
+
+# Phase IV teacher content database (local only)
+data/

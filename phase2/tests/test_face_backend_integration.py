@@ -21,9 +21,12 @@ class TestFaceSensorValidation(unittest.TestCase):
             {"type": "face.identified", "user_id": "learner_01", "frame_sequence": 1, "source": "mediapipe-face"},
             {"type": "face.identified", "user_id": None, "frame_sequence": 2, "source": "mediapipe-face"},
             {"type": "expression.observed", "cue": "smile", "score": 0.8, "frame_sequence": 3, "source": "mediapipe-face"},
-            {"type": "expression.observed", "cue": "frown", "score": 0.65, "frame_sequence": 4, "source": "mediapipe-face"},
-            {"type": "expression.observed", "cue": "neutral", "score": 0.7, "frame_sequence": 5, "source": "mediapipe-face"},
-            {"type": "expression.observed", "cue": "unknown", "score": None, "frame_sequence": 6, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "sad", "score": 0.62, "frame_sequence": 4, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "cry", "score": 0.74, "frame_sequence": 5, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "frown", "score": 0.65, "frame_sequence": 6, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "surprised", "score": 0.58, "frame_sequence": 7, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "neutral", "score": 0.7, "frame_sequence": 8, "source": "mediapipe-face"},
+            {"type": "expression.observed", "cue": "unknown", "score": None, "frame_sequence": 9, "source": "mediapipe-face"},
         ]
         for sample in samples:
             with self.subTest(sample=sample):
@@ -82,28 +85,29 @@ class TestFaceEngineContextAndAdaptation(unittest.TestCase):
 
     def test_reversible_expression_adaptation_and_simulator_guard(self):
         e = Engine(require_next=True)
-        # Frown cue during active question triggers hint_emphasis.
-        s = e.handle({"type": "expression.observed", "cue": "frown", "score": 0.65, "frame_sequence": 1, "source": "mediapipe-face"})
-        self.assertTrue(s["phase4"]["adaptation"]["hint_emphasis"])
-        self.assertFalse(s["phase4"]["adaptation"]["next_emphasis"])
+        # Frown, sad, and cry cues during active question trigger hint_emphasis.
+        for seq, cue in enumerate(("frown", "sad", "cry"), start=1):
+            s = e.handle({"type": "expression.observed", "cue": cue, "score": 0.65, "frame_sequence": seq, "source": "mediapipe-face"})
+            self.assertTrue(s["phase4"]["adaptation"]["hint_emphasis"])
+            self.assertFalse(s["phase4"]["adaptation"]["next_emphasis"])
 
         # Returning to neutral reverses hint_emphasis cleanly.
-        s = e.handle({"type": "expression.observed", "cue": "neutral", "score": 0.80, "frame_sequence": 2, "source": "mediapipe-face"})
+        s = e.handle({"type": "expression.observed", "cue": "neutral", "score": 0.80, "frame_sequence": 4, "source": "mediapipe-face"})
         self.assertFalse(s["phase4"]["adaptation"]["hint_emphasis"])
         self.assertFalse(s["phase4"]["adaptation"]["next_emphasis"])
 
         # Simulator event must not produce live adaptation.
-        s = e.handle({"type": "expression.observed", "cue": "frown", "score": 0.90, "frame_sequence": 3, "source": "simulator"})
+        s = e.handle({"type": "expression.observed", "cue": "frown", "score": 0.90, "frame_sequence": 5, "source": "simulator"})
         self.assertTrue(s["demo_mode"])
         self.assertFalse(s["phase4"]["adaptation"]["hint_emphasis"])
 
         # Smile cue during awaiting_next triggers next_emphasis, and reverses on unknown.
         ans = e.view()["question"]["answer"]
         e.handle({"type": "game.select", "object": ans, "source": "gesture"})
-        s = e.handle({"type": "expression.observed", "cue": "smile", "score": 0.70, "frame_sequence": 4, "source": "mediapipe-face"})
+        s = e.handle({"type": "expression.observed", "cue": "smile", "score": 0.70, "frame_sequence": 6, "source": "mediapipe-face"})
         self.assertTrue(s["awaiting_next"])
         self.assertTrue(s["phase4"]["adaptation"]["next_emphasis"])
-        s = e.handle({"type": "expression.observed", "cue": "unknown", "score": None, "frame_sequence": 5, "source": "mediapipe-face"})
+        s = e.handle({"type": "expression.observed", "cue": "unknown", "score": None, "frame_sequence": 7, "source": "mediapipe-face"})
         self.assertFalse(s["phase4"]["adaptation"]["next_emphasis"])
 
 

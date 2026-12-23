@@ -10,14 +10,14 @@ import logging
 import os
 import time  # HCI_PINCH_DIAGNOSTICS_V41
 
-from engine import Engine
+from engine import FACE_PROFILES, Engine
 from ui_commands import InvalidUICommand, to_engine_event
 from sensor_events import validate_sensor_event
 from object_tracking import ObjectTracker
 from hand_selection import HandSelectionGate  # HCI_REAL_PINCH_V4
 from gaze_dwell import GazeDwellGate  # HCI_GAZE_V6
 from face_monitor import FaceEventGate
-from face_profiles import FaceProfileStore
+from face_profiles import DEFAULT_STORE_PATH, FaceProfileStore
 from target_matching import resolve_target
 
 try:
@@ -28,8 +28,18 @@ except ImportError as exc:
 HOST = "127.0.0.1"  # Deliberately loopback-only
 TCP_PORT = 8765
 WS_PORT = 8766
-ALLOWED_WS_ORIGINS = (None, "http://127.0.0.1:5173", "http://localhost:5173")
+ALLOWED_WS_ORIGINS = (
+    None,
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:5175",
+    "http://localhost:5175",
+)
 WS_SEND_TIMEOUT_SECONDS = 1.0  # Avoid stalling sensor events behind a hung browser.
+# Screen gaze is independent from object-selection gaze.
+SCREEN_GAZE_TIMEOUT_SECONDS = 0.8
+# Local gaze adapters accepted for gaze.point / gaze.screen_point.
+GAZE_SOURCES = {'mediapipe-gaze', 'gaze-tracking-library'}
 # The live server never accepts selections before real sensor readiness.
 # Next-object UI is opt-in until Ahmed implements the corresponding screen.
 engine = Engine(require_next=os.environ.get("HCI_REQUIRE_NEXT") == "1",
@@ -41,6 +51,33 @@ hand_selection_gate = HandSelectionGate()
 gaze_gate = GazeDwellGate()
 face_gate = FaceEventGate()
 last_pinch_diagnostic_at = 0.0
+_face_store_mtime = None
+
+# HCI_PHASE4_SCREEN_GAZE
+# Stores calibrated screen coordinates without affecting gameplay.
+screen_gaze_state = {
+    'x': None,
+    'y': None,
+    'visible': False,
+    'calibrated': False,
+    'frame_sequence': 0,
+    'updated_at': None,
+}
+
+
+def screen_gaze_view():
+    """Return a safe public screen-gaze snapshot (stale/unavailable points hidden)."""
+    now = time.monotonic()
+    updated_at = screen_gaze_state['updated_at']
+    fresh = updated_at is not None and now - updated_at <= SCREEN_GAZE_TIMEOUT_SECONDS
+    visible = fresh and screen_gaze_state['visible'] and screen_gaze_state['calibrated']
+    return {
+        'x': screen_gaze_state['x'] if visible else None,
+        'y': screen_gaze_state['y'] if visible else None,
+        'visible': visible,
+        'calibrated': screen_gaze_state['calibrated'],
+        'frame_sequence': screen_gaze_state['frame_sequence'],
+    }
 
 
 async def broadcast(state):
@@ -65,7 +102,8 @@ def current_state():
     # Detector metadata is separate from Mohamed's mutable learning engine.
     return {**engine.view(), **object_tracker.state(),
             'hand_selection': hand_selection_gate.view(),
-            'gaze_selection': gaze_gate.view()}  # HCI_PHASE2_READY_V5
+            'gaze_selection': gaze_gate.view(),
+            'screen_gaze': screen_gaze_view()}  # HCI_PHASE2_READY_V5 + HCI_PHASE4_SCREEN_GAZE
 
 
 async def expire_object_detections(now=None):
@@ -92,6 +130,12 @@ async def detector_watchdog():
                 engine.handle({'type':'gaze.tracking', 'visible':False,
                                'calibrated':False, 'source':'mediapipe-gaze'})
                 await broadcast(current_state())
+            updated_at = screen_gaze_state['updated_at']
+            if updated_at is not None and time.monotonic() - updated_at > SCREEN_GAZE_TIMEOUT_SECONDS:
+                screen_gaze_state.update({
+                    'x': None, 'y': None, 'visible': False, 'updated_at': None,
+                })
+                await broadcast(current_state())
             face_gate.sync_engine(engine)
             if face_gate.expired():
                 engine.handle({'type': 'expression.observed', 'cue': 'unknown',
@@ -113,13 +157,31 @@ async def apply_event(event):
         face_gate.sync_engine(engine)
         if event['type'] in ('face.identified', 'expression.observed'):
             face_gate.observe(event)
+            if event['type'] == 'face.identified' and event.get('user_id') is not None:
+                if event['user_id'] not in engine._face_profiles:
+                    _maybe_refresh_face_profiles(engine)
             engine.handle(event)
             state = current_state()
             await broadcast(state)
             return state
+        if event['type'] == 'gaze.screen_point':
+            if event['source'] not in GAZE_SOURCES:
+                raise ValueError('gaze.screen_point requires a local gaze adapter')
+            has_point = event['x'] is not None and event['y'] is not None and event['calibrated']
+            screen_gaze_state.update({
+                'x': event['x'] if has_point else None,
+                'y': event['y'] if has_point else None,
+                'visible': has_point,
+                'calibrated': event['calibrated'],
+                'frame_sequence': event['frame_sequence'],
+                'updated_at': time.monotonic(),
+            })
+            state = current_state()
+            await broadcast(state)
+            return state
         if event['type'] == 'gaze.point':
-            if event['source'] != 'mediapipe-gaze':
-                raise ValueError('gaze.point requires the local MediaPipe gaze adapter')
+            if event['source'] not in GAZE_SOURCES:
+                raise ValueError('gaze.point requires a local gaze adapter')
             has_point = event['x'] is not None and event['y'] is not None
             engine.handle({'type':'gaze.tracking', 'visible':has_point,
                            'calibrated':event['calibrated'],
@@ -274,19 +336,47 @@ async def ws_client(ws):
 
 def sync_local_face_profiles(target_engine, store_path=None):
     """Merge locally enrolled adult demo profile levels into the live server engine."""
+    global _face_store_mtime
     try:
-        store = FaceProfileStore() if store_path is None else FaceProfileStore(store_path)
-        merged = dict(target_engine._face_profiles)
+        resolved = DEFAULT_STORE_PATH if store_path is None else store_path
+        store = FaceProfileStore(resolved)
+        merged = dict(FACE_PROFILES)
         for meta in store.list_profiles():
             merged[meta["user_id"]] = {"level": meta["level"]}
         target_engine.set_face_profiles(merged)
+        if store_path is None:
+            _face_store_mtime = DEFAULT_STORE_PATH.stat().st_mtime if DEFAULT_STORE_PATH.is_file() else None
     except (OSError, ValueError) as exc:
         logging.warning("Could not load local face profiles: %s", exc)
+
+
+def _maybe_refresh_face_profiles(target_engine):
+    try:
+        mtime = DEFAULT_STORE_PATH.stat().st_mtime if DEFAULT_STORE_PATH.is_file() else None
+    except OSError:
+        mtime = None
+    if mtime is not None and mtime != _face_store_mtime:
+        sync_local_face_profiles(target_engine)
+
+
+def attach_content_store():
+    """Phase IV: play teacher-edited packs from SQLite; fall back to built-in packs."""
+    if os.environ.get("HCI_CONTENT_DB", "").strip().lower() == "off":
+        print("Content: built-in packs (HCI_CONTENT_DB=off)")
+        return
+    try:
+        from content_store import ContentStore
+        store = ContentStore()
+        engine.set_content_provider(store.snapshot)
+        print(f"Content: SQLite {store.path} (revision {store.snapshot()['revision']})")
+    except Exception as exc:
+        logging.warning("Content store unavailable, using built-in packs: %s", exc)
 
 
 async def main():
     logging.basicConfig(level=logging.INFO)
     sync_local_face_profiles(engine)
+    attach_content_store()
     tcp = await asyncio.start_server(tcp_client, HOST, TCP_PORT, limit=16384)
     async with tcp, serve(ws_client, HOST, WS_PORT,
                           origins=ALLOWED_WS_ORIGINS, max_size=8192):

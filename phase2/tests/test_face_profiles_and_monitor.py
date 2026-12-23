@@ -204,6 +204,42 @@ class TestFaceMonitorDebouncingAndExpressions(unittest.TestCase):
         self.assertGreaterEqual(score, 0.4)
 
         cue, score = estimate_expression(
+            blendshapes={
+                "browInnerUp": 0.58,
+                "mouthFrownLeft": 0.42,
+                "mouthFrownRight": 0.40,
+                "eyeSquintLeft": 0.05,
+                "eyeSquintRight": 0.05,
+            }
+        )
+        self.assertEqual(cue, "sad")
+        self.assertGreaterEqual(score, 0.3)
+
+        cue, score = estimate_expression(
+            blendshapes={
+                "browInnerUp": 0.65,
+                "mouthFrownLeft": 0.62,
+                "mouthFrownRight": 0.60,
+                "eyeSquintLeft": 0.60,
+                "eyeSquintRight": 0.58,
+            }
+        )
+        self.assertEqual(cue, "cry")
+        self.assertGreaterEqual(score, 0.34)
+
+        cue, score = estimate_expression(
+            blendshapes={
+                "eyeWideLeft": 0.65,
+                "eyeWideRight": 0.65,
+                "browOuterUpLeft": 0.55,
+                "browOuterUpRight": 0.55,
+                "jawOpen": 0.45,
+            }
+        )
+        self.assertEqual(cue, "surprised")
+        self.assertGreaterEqual(score, 0.36)
+
+        cue, score = estimate_expression(
             blendshapes={"mouthSmileLeft": 0.05, "mouthFrownLeft": 0.05}
         )
         self.assertEqual(cue, "neutral")
@@ -216,6 +252,94 @@ class TestFaceMonitorDebouncingAndExpressions(unittest.TestCase):
         self.assertEqual(estimate_expression(landmarks=smile_lm)[0], "smile")
         self.assertEqual(estimate_expression(landmarks=frown_lm)[0], "frown")
         self.assertEqual(estimate_expression(landmarks=neutral_lm)[0], "neutral")
+
+    def test_recheck_and_live_enroll_from_recent_samples(self):
+        mon = FaceMonitorState(store=self.store, confirm_frames=2)
+        # Unknown person B sits in front of the camera -> not recognized yet.
+        for i in range(5):
+            ev, _ = mon.observe_features(self.emb_b, "neutral", 0.7, now=1.0 + i * 0.1)
+            self.assertIsNone(ev["user_id"])
+
+        snap = mon.status_snapshot(now=1.5)
+        self.assertTrue(snap["face_visible"])
+        self.assertTrue(snap["ready_to_enroll"])
+        self.assertIsNone(snap["active_user_id"])
+
+        # Consent required before enrolling from recent buffer.
+        with self.assertRaises(ValueError):
+            mon.enroll_from_recent(consented=False)
+
+        meta, enrolled_ev, created = mon.enroll_from_recent(consented=True)
+        self.assertTrue(created)
+        self.assertEqual(meta["user_id"], "learner_02")
+        self.assertEqual(enrolled_ev["user_id"], "learner_02")
+
+        # Recheck clears active identity until fresh frames re-confirm the face.
+        reset_ev = mon.reset_active()
+        self.assertIsNone(reset_ev["user_id"])
+        ev1, _ = mon.observe_features(self.emb_b, "neutral", 0.7, now=2.0)
+        self.assertIsNone(ev1["user_id"])
+        ev2, _ = mon.observe_features(self.emb_b, "neutral", 0.7, now=2.1)
+        self.assertEqual(ev2["user_id"], "learner_02")
+
+    def test_session_lock_detects_different_person_and_ignores_brief_missing_frames(self):
+        mon = FaceMonitorState(store=self.store, confirm_frames=3)
+        # Confirm learner_01 and lock the session when entering gameplay.
+        for i in range(3):
+            mon.observe_features(self.emb_a, "neutral", 0.7, now=1.0 + i * 0.1)
+        snap = mon.lock_session(user_id="learner_01")
+        self.assertTrue(snap["session_locked"])
+        self.assertFalse(snap["person_changed"])
+
+        # Same learner_01 or brief missing face frames must NOT trigger person_changed.
+        mon.observe_features(self.emb_a, "neutral", 0.7, now=1.5)
+        mon.observe_features(None, "unknown", None, now=1.6)
+        mon.observe_features(None, "unknown", None, now=1.7)
+        self.assertFalse(mon.status_snapshot(now=1.7)["person_changed"])
+
+        # A different person (unrecognized emb_b) appears steadily -> person_changed becomes True.
+        for i in range(3):
+            mon.observe_features(self.emb_b, "neutral", 0.7, now=2.0 + i * 0.1)
+        snap2 = mon.status_snapshot(now=2.3)
+        self.assertTrue(snap2["person_changed"])
+        self.assertTrue(snap2["unrecognized_face_visible"])
+
+        # Recheck clears lock and prepares fresh recognition for the new person.
+        mon.reset_active(clear_samples=True)
+        snap3 = mon.status_snapshot(now=2.4)
+        self.assertFalse(snap3["session_locked"])
+        self.assertFalse(snap3["person_changed"])
+
+    def test_dedupe_and_ambiguous_margin_do_not_flicker_or_clone(self):
+        # Enroll a near-duplicate of person A directly in the store.
+        near_a = extract_face_embedding(make_synthetic_landmarks(jaw_width=0.141))
+        self.store.enroll("learner_dup", "beginner", [near_a] * 5, consented=True)
+        self.store.enroll("learner_b", "advanced", [self.emb_b] * 5, consented=True)
+        mon = FaceMonitorState(store=self.store, confirm_frames=2, lost_frames=5, mismatch_frames=4)
+
+        # Confirm learner_01 on clean store first via single-match simulation, then test lock stability.
+        mon.active_user_id = "learner_01"
+        mon._last_face_at = 1.0
+        mon.lock_session(user_id="learner_01")
+        # Query between learner_01 and learner_dup produces ambiguous_margin.
+        mid_a = extract_face_embedding(make_synthetic_landmarks(jaw_width=0.1405))
+        for i in range(6):
+            face_ev, _ = mon.observe_features(mid_a, "neutral", 0.7, now=1.1 + i * 0.1)
+            self.assertEqual(face_ev["user_id"], "learner_01")
+        self.assertFalse(mon.status_snapshot(now=1.7)["person_changed"])
+
+        # Enrolling from recent samples must reuse the closest existing profile instead of cloning.
+        for i in range(5):
+            mon.observe_features(mid_a, "neutral", 0.7, now=2.0 + i * 0.1)
+        meta, _, created = mon.enroll_from_recent(consented=True)
+        self.assertFalse(created)
+        self.assertIn(meta["user_id"], ("learner_01", "learner_dup"))
+
+        # Dedupe removes the duplicate clone while keeping distinct person B.
+        summary = self.store.dedupe_profiles()
+        self.assertEqual(len(summary["removed"]), 1)
+        self.assertIn("learner_b", summary["kept"])
+        self.assertEqual(len(summary["kept"]), 2)
 
 
 if __name__ == "__main__":

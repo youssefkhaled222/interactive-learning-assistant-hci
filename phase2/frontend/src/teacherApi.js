@@ -59,6 +59,9 @@ export function createTeacherApi(fetcher = globalThis.fetch, timeout = 5000) {
     async list(pack) { if (!validPack(pack)) throw new Error('Invalid pack.'); return parseQuestions(await request(`${API_ROOT}?pack=${pack}`,'GET'),pack); },
     async create(row) { await request(API_ROOT,'POST',questionPayload(row)); },
     async update(id,row) { await request(`${API_ROOT}/${rowId(id)}`,'PATCH',questionPayload(row)); },
-    async remove(id) { await request(`${API_ROOT}/${rowId(id)}`,'DELETE'); }
+    async remove(id) { await request(`${API_ROOT}/${rowId(id)}`,'DELETE'); },
+    async swap(deactivateId,activateId) {
+      await request(`${API_ROOT}/swap`,'POST',{deactivate_id:rowId(deactivateId),activate_id:rowId(activateId)});
+    }
   };
 }

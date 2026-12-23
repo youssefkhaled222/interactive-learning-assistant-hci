@@ -31,4 +31,20 @@ class GeometryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             state.apply('/capture',{'index':0,'x':.5,'y':.5,'width':1200,'height':800})
 
+    def test_screen_event_clamps_and_validates(self):
+        state=GazeState()
+        state.sequence=3
+        ev=state.screen_event()
+        self.assertEqual(ev['type'],'gaze.screen_point')
+        self.assertEqual(ev['source'],'mediapipe-gaze')
+        self.assertFalse(ev['calibrated'])
+        self.assertIsNone(ev['x'])
+        self.assertIsNone(ev['y'])
+        state.calibration.coefficients=[[0,0]]
+        state.predicted=(1.2,-0.1)
+        ev=state.screen_event()
+        self.assertTrue(ev['calibrated'])
+        self.assertEqual(ev['x'],1.0)
+        self.assertEqual(ev['y'],0.0)
+
 if __name__=='__main__':unittest.main()

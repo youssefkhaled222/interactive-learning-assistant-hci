@@ -27,7 +27,7 @@ EVENT_TYPES = (
 )
 LIGHTING_LEVELS = ("good", "low", "unknown")
 MODES = ("gesture", "gaze")
-EXPRESSION_CUES = ("smile", "frown", "neutral", "unknown")
+EXPRESSION_CUES = ("smile", "sad", "cry", "frown", "surprised", "neutral", "unknown")
 DUPLICATE_SELECT_WINDOW_S = 1.5
 
 MESSAGES = {
@@ -44,7 +44,8 @@ def _is_number(value):
 
 
 class Engine:
-    def __init__(self, require_next=False, clock=time.monotonic, require_sensor_ready=False, face_profiles=None):
+    def __init__(self, require_next=False, clock=time.monotonic, require_sensor_ready=False,
+                 face_profiles=None, content_provider=None):
         # require_next=False keeps the starter's auto-advance contract.
         # require_next=True follows the Phase I "Next object" step (needs game.next).
         self.require_next = require_next
@@ -58,6 +59,13 @@ class Engine:
         self._face_profiles = deepcopy(FACE_PROFILES) if face_profiles is None else deepcopy(face_profiles)
         self._face_user_id = None
         self._pending_face_switch = _NO_PENDING
+        # Phase IV: optional teacher-editable content (content_store.ContentStore.snapshot).
+        # None keeps the built-in packs. A session only ever reads its own snapshot.
+        self._content_provider = content_provider
+        self._packs = PACKS
+        self._content_revision = None
+        self._content_source = "built-in"
+        self._load_content()
         self.state = {
             "user_id": "guest", "level": "guest", "connected_device": None,
             "identity_source": "guest",
@@ -121,7 +129,9 @@ class Engine:
         elif s['mode'] == 'gaze':
             s['tracking'] = s['gaze_tracking']
         level = s["level"]
-        pack = PACKS[level]
+        pack = self._packs[level]
+        s["content_revision"] = self._content_revision
+        s["content_source"] = self._content_source
         s["total_questions"] = len(pack)
         if s["completed"]:
             s["question"] = None
@@ -155,19 +165,19 @@ class Engine:
         if score is None:
             return {"hint_emphasis": False, "next_emphasis": False, "reason": None}
         hint_emphasis = (
-            cue == "frown"
-            and score >= 0.40
+            cue in ("frown", "sad", "cry")
+            and score >= 0.35
             and not view_state["completed"]
             and not view_state["awaiting_next"]
         )
         next_emphasis = (
             cue == "smile"
-            and score >= 0.45
+            and score >= 0.35
             and (view_state["awaiting_next"] or view_state["completed"])
         )
         reason = None
         if hint_emphasis:
-            reason = "visible_frown_cue"
+            reason = f"visible_{cue}_cue"
         elif next_emphasis:
             reason = "visible_smile_cue"
         return {
@@ -177,7 +187,30 @@ class Engine:
         }
 
     # ----- session helpers ------------------------------------------------
+    def set_content_provider(self, provider):
+        """Attach the content store at startup; the new content applies from this session."""
+        self._content_provider = provider
+        self._load_content()
+        if self.state["question_index"] >= len(self._packs[self.state["level"]]):
+            self.reset_session()
+
+    def _load_content(self):
+        """Take an immutable snapshot of the packs for the session that is starting."""
+        if self._content_provider is None:
+            return
+        try:
+            snap = self._content_provider()
+            packs = deepcopy(snap["packs"])
+            validate_packs(packs)
+        except Exception as exc:  # keep playing with the last valid content
+            self._content_source = f"{self._content_source.split(' (')[0]} (content service error: {type(exc).__name__})"
+            return
+        self._packs = packs
+        self._content_revision = snap.get("revision")
+        self._content_source = "database"
+
     def reset_session(self):
+        self._load_content()
         self.state.update(question_index=0, completed=False, first_try_correct=0,
                           wrong_attempts=0, attempts_this_question=0,
                           questions_completed=0, awaiting_next=False)
@@ -193,8 +226,8 @@ class Engine:
         self._last_select = None
         self.state["question_index"] += 1
         self.state["awaiting_next"] = False
-        if self.state["question_index"] >= len(PACKS[self.state["level"]]):
-            self.state["question_index"] = len(PACKS[self.state["level"]])
+        if self.state["question_index"] >= len(self._packs[self.state["level"]]):
+            self.state["question_index"] = len(self._packs[self.state["level"]])
             self.state["completed"] = True
             self.state["status"] = "Great job! Session complete"
         else:
@@ -448,7 +481,7 @@ class Engine:
         if s["awaiting_next"]:
             s["status"] = "Great job! Select Next object to continue"
             return
-        question = PACKS[s["level"]][s["question_index"]]
+        question = self._packs[s["level"]][s["question_index"]]
         if obj not in question["choices"]:
             s["status"] = "Object not in current choices"
             return
@@ -459,7 +492,7 @@ class Engine:
                 s["first_try_correct"] += 1
             s["attempts_this_question"] = 0
             s["questions_completed"] += 1
-            last_question = s["question_index"] + 1 == len(PACKS[s["level"]])
+            last_question = s["question_index"] + 1 == len(self._packs[s["level"]])
             if self.require_next and not last_question:
                 s["awaiting_next"] = True
                 s["status"] = f"Great job! You found the {obj}! Select Next object"
